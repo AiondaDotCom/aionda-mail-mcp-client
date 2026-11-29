@@ -1,5 +1,6 @@
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
+import {OrdnerBauFehler} from './folders/ordner-schreiben.js';
 import {FolderOutbox} from './folders/outbox.js';
 import {auditMailKey,encryptReason,openEmployeeKeys,reasonInput,type SupervisionReason} from './folders/supervision.js';
 /**
@@ -371,6 +372,26 @@ export class McpDecryptingProxy {
     /**
      * Handle a JSON-RPC request from stdio, forward to server, decrypt if needed
      */
+    /** Translate only typed local business refusals; crypto/runtime failures stay client errors. */
+    private folderFailure(error: unknown, toolName: string): Record<string, unknown> {
+        if (error instanceof FolderServerError) return error.result;
+        if (error instanceof OrdnerBauFehler) {
+            switch (error.grund) {
+                case 'recht_fehlt': return {success: false, error_code: 210, grund: 'stufe'};
+                case 'freigabewurzel': return {success: false, error_code: 210, grund: 'freigabewurzel'};
+                case 'eltern_fehlt':
+                case 'eltern_geloescht': return {success: false, error_code: 211, rolle: toolName === 'create_folder' ? 'eltern' : 'ordner'};
+                case 'nicht_eingerichtet': return {success: false, error_code: 223};
+                case 'name_fehlt':
+                case 'name_ungueltig':
+                case 'nichts_geaendert': return {success: false, error_code: 8};
+                // Missing local keys are not a server-declared pending key or a stale index.
+                case 'schluessel_fehlt': break;
+            }
+        }
+        return {success: false, error_code: 'FOLDER_CLIENT_ERROR', message: error instanceof Error ? error.message : String(error)};
+    }
+
     async handleRequest(request: JsonRpcRequest): Promise<JsonRpcResponse> {
         // Encrypt plaintext fields before forwarding (Zero-Knowledge)
         if (request.method === 'tools/call') {
@@ -379,12 +400,12 @@ export class McpDecryptingProxy {
             if (FOLDER_READ_TOOLS.includes(toolName) || FOLDER_WRITE_TOOLS.includes(toolName)) {
                 let output: Record<string, unknown>;
                 try { const args=(request.params?.arguments as Record<string,unknown>)??{};const context=toolName==='get_send_status'?this:await this.folderContext(args);output=await context.folderTools().execute(toolName,args); }
-                catch(error){output=error instanceof FolderServerError?error.result:{success:false,error_code:'FOLDER_CLIENT_ERROR',message:error instanceof Error?error.message:String(error)};}
+                catch(error){output=this.folderFailure(error,toolName);}
                 return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:output.success===false}};
             }
             if(toolName==='list_folders'&&(request.params?.arguments as Record<string,unknown>|undefined)?.employee_uuid&&this.supervisedEmployee===null){
                 try{return await (await this.folderContext(request.params!.arguments as Record<string,unknown>)).handleRequest(request);}
-                catch(error){const output=error instanceof FolderServerError?error.result:{success:false,error_code:'FOLDER_CLIENT_ERROR',message:error instanceof Error?error.message:String(error)};return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:true}};}
+                catch(error){const output=this.folderFailure(error,toolName);return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:true}};}
             }
             if (toolName === 'move_email') {
                 const crossVaultResult = await this.maybeCrossVaultMove(request);
