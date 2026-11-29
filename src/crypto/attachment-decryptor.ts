@@ -1,3 +1,4 @@
+import { sharedAttachmentKey, type AttachmentFolderKey, type SharedAttachmentFields } from './shared-attachment-keys.js';
 /**
  * Anhang entschlüsseln (get_attachment), im Speicher.
  *
@@ -23,12 +24,15 @@ export async function decryptAttachmentRecord(
     att: Record<string, unknown>,
     masterKey: Uint8Array,
     privateKeys: VaultPrivateKeys,
-    sharedKeyForEmail: (emailUuid: string) => Promise<Uint8Array | null> = async () => null
+    sharedKeyForEmail: (emailUuid: string) => Promise<Uint8Array | null> = async () => null,
+    folderKeyFor: AttachmentFolderKey = async () => null
 ): Promise<DecryptedAttachmentWithEmail> {
-    // #c2fb3967 - eine Stelle für alle Kapselarten, auch den
-    // abgeleiteten Mail-Schlüssel. Anhänge benutzen den Schlüssel
-    // IHRER Mail, deshalb `email_uuid`.
-    let { key: decryptionKey, clientEncrypted } = await resolveContentKey(
+    // Current guest records use an authenticated, attachment-specific envelope.
+    // Owner KEM and derived-key records retain their existing path.
+    const specific = att.requires_folder_key === true || att.attachment_key_material != null;
+    let { key: decryptionKey, clientEncrypted } = att.requires_folder_key === true
+        ? {key: await sharedAttachmentKey(att as unknown as SharedAttachmentFields,folderKeyFor),clientEncrypted:false}
+        : await resolveContentKey(
         att.wrapped_ephemeral_key as string,
         att.email_uuid as string,
         masterKey,
@@ -37,15 +41,13 @@ export async function decryptAttachmentRecord(
     const decryptAttField = (hex: string): Promise<Uint8Array> =>
         decryptFieldBytes(fromHex(hex), decryptionKey, clientEncrypted);
 
-    // Anhang aus einem geteilten Ordner: Er gehört zum Schlüssel der
-    // Mail des EIGENTÜMERS, den nur der Ordnerschlüssel liefert. Der
-    // Server legt dafür kein Material an den Anhang; es kommt über die
-    // Mail. AES-GCM ist authentifiziert - der erste Versuch scheitert
-    // laut, er kann nicht falsch „gelingen".
+    // Compatibility for older servers without explicit attachment material.
+    // Never downgrade an authenticated v1 record after a decryption failure.
     if (att.encrypted_filename) {
         try {
             await decryptAttField(att.encrypted_filename as string);
         } catch (ownKeyError) {
+            if (specific) throw ownKeyError;
             const sharedKey = await sharedKeyForEmail(att.email_uuid as string);
             if (!sharedKey) throw ownKeyError;
             decryptionKey = sharedKey;

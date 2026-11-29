@@ -127,7 +127,7 @@ describe('durable share continuation',()=>{
    if(name==='get_send_status')return {success:true,bekannt:true,befehl:'vault_folder_share_v2',status:'fest',ergebnis:result};
    if(name==='get_folder_mail_index')return {success:true,total:1,uuids:[mail]};
    if(name==='read_email')return {success:true,uuid:mail};
-   if(name==='store_folder_mail_keys'){if(fail)throw Error('offline');return {success:true};}
+   if(name==='store_folder_mail_keys'){if(fail)throw Error('offline');return {success:true,stored:1};}
    throw Error('Unexpected '+name);
   }};
   const tools=new FolderTools(deps);
@@ -203,8 +203,9 @@ describe('copy destination preview',()=>{
  it('uses distinct actual definition and root-index circles and requires recipient confirmation',async()=>{
   const {nameVerschluesseln,felderVerschluesseln,leereFelder,blindIndex,kIdx}=await import('../src/folders/ordner-krypto');
   const source=randomUUID(),target=randomUUID(),parentCircle=randomUUID(),parentKey=randomBytes(32),token='c'.repeat(64);
+  const {makeVault}=await import('./helpers/vault');const recipient=await makeVault();
   let preview:Obj={};
-  const f=await fixture(async name=>name==='preview_copy_folder'?preview:name==='get_folder_mail_index'?{success:true,total:0,uuids:[]}:name==='copy_folder_to_own'?{success:false,error_code:225}:{success:true});
+  const f=await fixture(async name=>name==='preview_copy_folder'?preview:name==='get_folder_mail_index'?{success:true,total:0,uuids:[]}:name==='copy_folder_to_own'?{success:false,error_code:225}:name==='get_recipient_keys'?{success:true,x25519_public_key:toBase64(recipient.publicKeys.x25519),mlkem_public_key:toBase64(recipient.publicKeys.mlkem)}:{success:true});
   f.deps.publicKeys=()=>({x25519:randomBytes(32),mlkem:randomBytes(1568)});
   const master=f.deps.masterKey()!;
   (f.tree.kreise as Obj[]).push({kreis_uuid:parentCircle,ist_privatkreis:false,wurzel_folder_uuid:target,schluessel_version:1,freigabe_version:4,umschlag:{art:'eigentuemer',schluessel_version:1,umschlag:toBase64(await umschlagEigentuemerVerpacken(master,parentKey,parentCircle,1))}});
@@ -219,6 +220,7 @@ describe('copy destination preview',()=>{
   expect((await f.tools.execute('copy_folder_to_own',{...args,vorschau_stand:token})).error_code).toBe(225);
   const upload=f.calls.find(c=>c.name==='upload_folder_part')!;
   const [header,row]=Buffer.from(String(upload.args.daten),'base64').toString().split('\n').map(line=>JSON.parse(line));
+  const {decryptSharedFolderKey}=await import('../src/crypto/shared-folder-key');const {deriveFolderKey}=await import('../src/crypto/key-derivation');const capsule=row.kapseln[0];expect(capsule.empfaenger).toBe('guest');expect(await decryptSharedFolderKey(capsule.encrypted_folder_key,capsule.x25519_ephemeral,capsule.mlkem_ciphertext,capsule.key_nonce,recipient.privateKeys)).toEqual(await deriveFolderKey(master,row.neue_uuid));
   expect(header.vorschau_stand).toBe(token);expect(row.definition.kreis_uuid).toBe(f.circle);expect(row.name_index.kreis_uuid).toBe(parentCircle);
   expect(row.name_index.wert).toBe(toBase64(blindIndex(kIdx(parentKey,parentCircle,1),target,'Source')));
   expect(await felderEntschluesseln(kDef(f.key,f.circle,1),row.definition.felder_ct,row.neue_uuid,f.circle,1,1)).toEqual(fields);

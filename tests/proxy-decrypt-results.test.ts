@@ -394,7 +394,7 @@ describe('get_attachment', () => {
         expect(calls.map(c => c.name)).toEqual(['get_attachment', 'read_email', 'list_folders']);
     });
 
-    it('weder eigener noch Ordnerschlüssel: Antwort bleibt verschlüsselt, keine Datei', async () => {
+    it('weder eigener noch Ordnerschlüssel: Werkzeugfehler ohne Geheimtext oder Datei', async () => {
         const fremd = rnd(32);
         const attUuid = `att-${toHex(rnd(4))}`;
         const att = {
@@ -404,9 +404,9 @@ describe('get_attachment', () => {
         };
         fakeServer((name) => (name === 'get_attachment' ? att : { error: true, msg: 'not found' }));
 
-        const data = payloadOf(await newProxy().handleRequest(toolCall('get_attachment', { attachment_uuid: attUuid })));
-
-        expect(data).toEqual(att);
+        const response=await newProxy().handleRequest(toolCall('get_attachment', { attachment_uuid: attUuid }));
+        const data=payloadOf(response);expect((response.result as {isError?:boolean}).isError).toBe(true);
+        expect(data).toMatchObject({success:false,error_code:'ATTACHMENT_DECRYPTION_FAILED'});expect(data).not.toHaveProperty('encrypted_content');
         expect(stderr.mock.calls.map(c => String(c[0])).join('')).toMatch(/Attachment decryption failed/);
     });
 
@@ -494,15 +494,16 @@ describe('Ränder der Schlüsselsuche', () => {
         expect((data.calendars as Record<string, unknown>[])[0].name).toBe('Team');
     });
 
-    it('Anhang aus geteiltem Ordner, aber die Mail ist nicht lesbar: bleibt verschlüsselt', async () => {
+    it('Anhang aus geteiltem Ordner, aber die Mail ist nicht lesbar: Werkzeugfehler', async () => {
         const attUuid = `att-${toHex(rnd(4))}`;
         const att = {
             uuid: attUuid, email_uuid: 'm-q', wrapped_ephemeral_key: '__DERIVED_KEY_ENCRYPTED__',
             encrypted_filename: await phpFieldHex('x', rnd(32)), encrypted_content: await phpFieldHex('x', rnd(32)),
         };
         const calls = fakeServer((name) => (name === 'get_attachment' ? att : { __raw: { content: [] } }));
-        const data = payloadOf(await newProxy().handleRequest(toolCall('get_attachment', { attachment_uuid: attUuid })));
-        expect(data).toEqual(att);
+        const response=await newProxy().handleRequest(toolCall('get_attachment', { attachment_uuid: attUuid }));
+        const data=payloadOf(response);expect((response.result as {isError?:boolean}).isError).toBe(true);
+        expect(data).toMatchObject({success:false,error_code:'ATTACHMENT_DECRYPTION_FAILED'});expect(data).not.toHaveProperty('encrypted_content');
         expect(calls.map(c => c.name)).toEqual(['get_attachment', 'read_email']);
     });
 });

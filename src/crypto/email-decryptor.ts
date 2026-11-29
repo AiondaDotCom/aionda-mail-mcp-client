@@ -1,3 +1,4 @@
+import { sharedAttachmentKey, type AttachmentFolderKey } from './shared-attachment-keys.js';
 /**
  * Email Decryption Pipeline
  *
@@ -225,7 +226,8 @@ export async function decryptEmail(
     email: EncryptedEmail,
     masterKey: Uint8Array,
     privateKeys: VaultPrivateKeys,
-    preDecryptedEphemeralKey?: Uint8Array
+    preDecryptedEphemeralKey?: Uint8Array,
+    folderKeyFor: AttachmentFolderKey = async () => null
 ): Promise<DecryptedEmail> {
     let decryptFn: (hex: string) => Promise<string>;
 
@@ -267,10 +269,11 @@ export async function decryptEmail(
     if (email.attachments && email.attachments.length > 0) {
         attachments = await Promise.all(
             email.attachments.map(async (att: EncryptedAttachment) => {
-                // In einer geteilten Ansicht gehört der Anhang zum Schlüssel
-                // der MAIL, den der Ordnerschlüssel geliefert hat - nicht zu
-                // einer Ableitung aus dem Master-Key des Empfängers.
-                const { key: attKey, clientEncrypted: attClientEnc } = preDecryptedEphemeralKey
+                // Current shares carry distinct attachment envelopes. The mail-key
+                // compatibility path is only for older servers without these fields.
+                const { key: attKey, clientEncrypted: attClientEnc } = att.requires_folder_key === true
+                    ? {key:await sharedAttachmentKey({...att,email_uuid:email.uuid},folderKeyFor),clientEncrypted:false}
+                    : preDecryptedEphemeralKey && att.requires_folder_key === undefined
                     ? { key: preDecryptedEphemeralKey, clientEncrypted: true }
                     : await resolveContentKey(att.wrapped_ephemeral_key, email.uuid, masterKey, privateKeys);
                 const attDecryptFn = (hex: string): Promise<string> =>
