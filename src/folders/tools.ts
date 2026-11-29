@@ -212,10 +212,13 @@ export class FolderTools {
             if (confirmations !== undefined && !Array.isArray(confirmations))
                 throw new Error('vererbung_bestaetigen must be an array');
             const roots = Array.isArray(confirmations) ? confirmations.map(c => text(obj(c).folder_uuid, 'folder_uuid')) : [];
-            const work = await this.deps.call('get_folder_circle_work', { ...employee, ...(roots.length ? { vererbung_bestaetigen: roots } : {}) });
+            const rotations=args.rotieren===undefined?tree.antwort.kreise.filter(c=>c.rotation_faellig===true).map(c=>c.kreis_uuid):args.rotieren;
+            if(!Array.isArray(rotations)||rotations.some(v=>typeof v!=='string'))throw new Error('rotieren must be a list of circle UUIDs');
+
+            const work = await this.deps.call('get_folder_circle_work', { ...employee, ...(roots.length ? { vererbung_bestaetigen: roots } : {}),...(rotations.length?{rotieren:rotations}:{}) });
             this.requireSuccess(work);
-            const built = await bauePaket(work as unknown as OffeneArbeit, { baum: tree, quelle: this.source(), namen: new Map(tree.ordner.filter(f => !f.altnameUnlesbar && f.nameQuelle !== 'ausstehend').map(f => [f.uuid, f.name])), empfaengerSchluessel: n => this.recipient(n), neueUuid: (): string => randomUUID() });
-            wire = { ...wire, paket: built.paket, ...('vererbung_bestaetigen' in args ? { vererbung_bestaetigen: args.vererbung_bestaetigen } : {}) };
+            const built = await bauePaket(work as unknown as OffeneArbeit, { rotieren:new Set(rotations as string[]),baum: tree, quelle: this.source(), namen: new Map(tree.ordner.filter(f => !f.altnameUnlesbar && f.nameQuelle !== 'ausstehend').map(f => [f.uuid, f.name])), empfaengerSchluessel: n => this.recipient(n), neueUuid: (): string => randomUUID() });
+            wire = { ...wire, paket: built.paket, ...(rotations.length?{rotieren:rotations}:{}), ...('vererbung_bestaetigen' in args ? { vererbung_bestaetigen: args.vererbung_bestaetigen } : {}) };
         }
         else if (name === 'restore_folder' || name === 'preview_restore_folder') {
             if (args.quelle === 'wiederherstellbar') {

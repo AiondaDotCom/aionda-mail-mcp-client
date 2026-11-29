@@ -118,6 +118,7 @@ export class EinrichtungsFehler extends Error {
 }
 
 export interface PaketQuellen {
+    rotieren?: ReadonlySet<string>;
     baum: Ordnerbaum;
     quelle: Schluesselquelle;
     /** Klartextnamen der eigenen Ordner (Altnamen), UUID → Name */
@@ -190,6 +191,10 @@ async function kreiseVorbereiten(arbeit: OffeneArbeit, q: PaketQuellen): Promise
         }
         if (ak.kreis_uuid === null) { continue; }
         const offen = q.baum.kreisSchluessel.get(ak.kreis_uuid);
+        if (offen && q.rotieren?.has(ak.kreis_uuid) && ak.schluessel_version === offen.version + 1) {
+            kreise.set(name, { uuid: ak.kreis_uuid, version: ak.schluessel_version, k: neuerKreisSchluessel(), neu: false, arbeit: ak });
+            continue;
+        }
         if (offen && offen.version === ak.schluessel_version) {
             kreise.set(name, { uuid: ak.kreis_uuid, version: offen.version, k: offen.k, neu: false, arbeit: ak });
         }

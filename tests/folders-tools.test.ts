@@ -182,3 +182,26 @@ describe('runtime normalization guard',()=>{
   expect(blindIndex(key,null,'Name')).toHaveLength(32);
  });
 });
+
+describe('pending circle rotation',()=>{
+ it('rotates the requested current key, preserving readable fields and leaving historical keys alone',async()=>{
+  const {nameVerschluesseln,felderVerschluesseln,leereFelder,umschlagEigentuemerOeffnen}=await import('../src/folders/ordner-krypto');
+  const folder=randomUUID();let work:Obj={};
+  const f=await fixture(async name=>name==='get_folder_circle_work'?work:{success:true});
+  const fields={...leereFelder(),beschreibung:'Preserve this'};
+  const kd=kDef(f.key,f.circle,1);
+  (f.tree.kreise as Obj[])[0].rotation_faellig=true;
+  (f.tree.ordner as Obj[]).push({uuid:folder,parent_uuid:null,kreis_uuid:f.circle,ich_bin_eigentuemer:true,def_version:1,struct_version:1,zustand:'aktiv',eigentuemer:{name:'owner',anzeigename:'Owner'},definition:{name_ct:await nameVerschluesseln(kd,'Original',folder,f.circle,1,1),felder_ct:await felderVerschluesseln(kd,fields,folder,f.circle,1,1),name_def_version:1,felder_def_version:1,kreis_uuid:f.circle,kreis_schluessel_version:1}});
+  work={success:true,anzahl:2,anzahl_spaeter:0,kreise:[{kreis_uuid:f.circle,ist_privatkreis:true,wurzel_folder_uuid:null,eingerichtet:true,schluessel_version:2,mitglieder:[{name:'owner',anzeigename:'Owner',rolle:'eigentuemer',schluessel_fp:null}]}],aufgaben:[{aufgabe:'umschlag_fehlt',kreis_uuid:f.circle,ist_privatkreis:true,wurzel_folder_uuid:null,schluessel_version:2,empfaenger:'owner',rolle:'eigentuemer'},{aufgabe:'definition_fehlt',folder_uuid:folder,kreis_uuid:f.circle,ist_privatkreis:true,wurzel_folder_uuid:null,schluessel_version:2,def_version:2}]};
+  expect((await f.tools.execute('setup_folder_circles',{})).success).toBe(true);
+  expect(f.calls.find(c=>c.name==='get_folder_circle_work')?.args.rotieren).toEqual([f.circle]);
+  const wire=f.calls.find(c=>c.name==='setup_folder_circles')!.args;
+  expect(wire.rotieren).toEqual([f.circle]);const packet=wire.paket as Obj;
+  const envelope=(packet.umschlaege as Obj[])[0];
+  const newKey=await umschlagEigentuemerOeffnen(f.deps.masterKey()!,Buffer.from(String(envelope.umschlag),'base64'),f.circle,2);
+  expect(newKey).not.toEqual(f.key);
+  const definition=(packet.definitionen as Obj[])[0];
+  expect(await felderEntschluesseln(kDef(newKey,f.circle,2),String(definition.felder_ct),folder,f.circle,2,2)).toEqual(fields);
+  expect(await nameEntschluesseln(kDef(newKey,f.circle,2),String(definition.name_ct),folder,f.circle,2,2)).toBe('Original');
+ });
+});
