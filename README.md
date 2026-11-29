@@ -445,6 +445,24 @@ These tools require an unrestricted folder/time scope on the MCP key. The
 server refuses unsupported limited-key operations with error code `200` before any mutation. Reading
 `list_folders` continues to respect folder limits.
 
+### Supervised employee folders
+
+Supply `employee_uuid` and `aufsichts_begruendung: {kategorie, text}` when entering
+an employee mailbox. The reason is encrypted locally for the company archive
+(and, for human employees, the employee); it is never stored in the local outbox.
+The proxy obtains the existing audited escrow, verifies that it opens the employee
+private-key bundle, and uses that employee's keys for every folder operation.
+It refreshes this context on each operation. Missing, damaged or unauthorized
+escrow fails before encryption or mutation. Human mailbox changes and mail reads
+also use the server's existing supervision gate. Mail object keys are archived
+for the company and employee; the vault master key is never archived.
+
+Before copying, `preview_copy_folder` returns the actual destination circles,
+recipients and permission levels, storage requirements and `vorschau_stand`.
+If the destination has readers, confirm that list by passing its token to
+`copy_folder_to_own`. Every new copy includes the token in its encrypted payload;
+the worker checks it before staging and again before publication.
+
 ### Copying from a shared folder after mailbox key rotation
 
 The proxy sends `target_x25519_public_key` and `target_mlkem_public_key`

@@ -205,3 +205,29 @@ describe('pending circle rotation',()=>{
   expect(await nameEntschluesseln(kDef(newKey,f.circle,2),String(definition.name_ct),folder,f.circle,2,2)).toBe('Original');
  });
 });
+
+describe('copy destination preview',()=>{
+ it('uses distinct actual definition and root-index circles and requires recipient confirmation',async()=>{
+  const {nameVerschluesseln,felderVerschluesseln,leereFelder,blindIndex,kIdx}=await import('../src/folders/ordner-krypto');
+  const source=randomUUID(),target=randomUUID(),parentCircle=randomUUID(),parentKey=randomBytes(32),token='c'.repeat(64);
+  let preview:Obj={};
+  const f=await fixture(async name=>name==='preview_copy_folder'?preview:name==='get_folder_mail_index'?{success:true,total:0,uuids:[]}:name==='copy_folder_to_own'?{success:false,error_code:225}:{success:true});
+  f.deps.publicKeys=()=>({x25519:randomBytes(32),mlkem:randomBytes(1568)});
+  const master=f.deps.masterKey()!;
+  (f.tree.kreise as Obj[]).push({kreis_uuid:parentCircle,ist_privatkreis:false,wurzel_folder_uuid:target,schluessel_version:1,freigabe_version:4,umschlag:{art:'eigentuemer',schluessel_version:1,umschlag:toBase64(await umschlagEigentuemerVerpacken(master,parentKey,parentCircle,1))}});
+  const fields={...leereFelder(),beschreibung:'Copy description'};
+  for(const [uuid,circle,key,name] of [[source,f.circle,f.key,'Source'],[target,parentCircle,parentKey,'Target']] as const){
+   (f.tree.ordner as Obj[]).push({uuid,parent_uuid:null,kreis_uuid:circle,def_version:1,struct_version:1,ich_bin_eigentuemer:true,zustand:'aktiv',eigentuemer:{name:'owner',anzeigename:'Owner'},definition:{kreis_uuid:circle,kreis_schluessel_version:1,name_def_version:1,felder_def_version:1,name_ct:await nameVerschluesseln(kDef(key,circle,1),name,uuid,circle,1,1),felder_ct:await felderVerschluesseln(kDef(key,circle,1),fields,uuid,circle,1,1)}});
+  }
+  preview={success:true,kreis_uuid:f.circle,kreis_schluessel_version:1,freigabe_version:1,eltern_kreis_uuid:parentCircle,eltern_kreis_schluessel_version:1,quelle_ordner:[source],zugriff:[{name:'guest',stufe:'readonly'}],vorschau_stand:token};
+  const args={quelle_folder_uuid:source,ziel_parent_uuid:target};
+  expect((await f.tools.execute('copy_folder_to_own',args)).error_code).toBe('FOLDER_CONFIRMATION_REQUIRED');
+  expect(f.calls.filter(c=>c.name==='upload_folder_part')).toHaveLength(0);
+  expect((await f.tools.execute('copy_folder_to_own',{...args,vorschau_stand:token})).error_code).toBe(225);
+  const upload=f.calls.find(c=>c.name==='upload_folder_part')!;
+  const [header,row]=Buffer.from(String(upload.args.daten),'base64').toString().split('\n').map(line=>JSON.parse(line));
+  expect(header.vorschau_stand).toBe(token);expect(row.definition.kreis_uuid).toBe(f.circle);expect(row.name_index.kreis_uuid).toBe(parentCircle);
+  expect(row.name_index.wert).toBe(toBase64(blindIndex(kIdx(parentKey,parentCircle,1),target,'Source')));
+  expect(await felderEntschluesseln(kDef(f.key,f.circle,1),row.definition.felder_ct,row.neue_uuid,f.circle,1,1)).toEqual(fields);
+ });
+});

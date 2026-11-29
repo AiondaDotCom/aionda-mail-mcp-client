@@ -29,7 +29,7 @@ export interface FolderToolDependencies {
     contentKey(email: Obj, attachment?: Obj): Promise<Uint8Array>;
     decryptEmail?(email: Obj): Promise<Obj>;
 }
-export const FOLDER_READ_TOOLS = ['preview_move_folder', 'preview_restore_folder', 'get_folder_definition', 'get_folder_scope_guidance', 'list_recoverable', 'list_deleted_items', 'get_send_status'];
+export const FOLDER_READ_TOOLS = ['preview_copy_folder', 'preview_move_folder', 'preview_restore_folder', 'get_folder_definition', 'get_folder_scope_guidance', 'list_recoverable', 'list_deleted_items', 'get_send_status'];
 export const FOLDER_WRITE_TOOLS = ['create_folder', 'update_folder', 'move_folder', 'delete_folder', 'undo_delete_folder', 'restore_folder', 'purge_deleted', 'copy_folder_to_own', 'share_folder', 'update_share_permissions', 'revoke_share', 'setup_folder_circles'];
 const SERVER_COMMAND:Record<string,string>={create_folder:'vault_folder_create_v2',update_folder:'vault_folder_edit',move_folder:'vault_folder_move',delete_folder:'vault_folder_delete_v2',undo_delete_folder:'vault_folder_undo_delete',restore_folder:'vault_folder_restore',purge_deleted:'vault_deleted_purge',copy_folder_to_own:'vault_folder_copy',share_folder:'vault_folder_share_v2',update_share_permissions:'vault_folder_share_v2',revoke_share:'vault_folder_share_v2',setup_folder_circles:'vault_kreis_einrichten'};
 function obj(value: unknown): Obj { if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -128,7 +128,7 @@ export class FolderTools {
         const id = typeof args.sendekennung === 'string' ? args.sendekennung : randomUUID();
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
             throw new Error('sendekennung must be UUIDv4');
-        const hash = createHash('sha256').update(JSON.stringify(canonical({ name, args: { ...args, sendekennung: undefined } }))).digest('hex');
+        const hash = createHash('sha256').update(JSON.stringify(canonical({ name, args: { ...args, sendekennung: undefined,aufsichts_begruendung:undefined } }))).digest('hex');
         let cached = this.pending.get(id);
         if(!cached&&this.deps.outbox){
             const saved=await this.deps.outbox.load(id);
@@ -139,7 +139,7 @@ export class FolderTools {
             }
         }
         if (cached) {
-            if ((cached.employee??null)!==(employee.employee_uuid??null) || cached.name!==name || (Object.keys(args).some(key=>!['sendekennung','employee_uuid'].includes(key)) && cached.hash !== hash))
+            if ((cached.employee??null)!==(employee.employee_uuid??null) || cached.name!==name || (Object.keys(args).some(key=>!['sendekennung','employee_uuid','aufsichts_begruendung'].includes(key)) && cached.hash !== hash))
                 return { success: false, error_code: 224, msg: 'SENDEKENNUNG_KONFLIKT', sendekennung: id };
             if (cached.result)
                 return cached.result;
@@ -152,7 +152,7 @@ export class FolderTools {
             if (st.bekannt === true) {
                 const action:Record<string,string>={share_folder:'erteilen',update_share_permissions:'aendern',revoke_share:'entziehen'};
                 const result=st.ergebnis&&typeof st.ergebnis==='object'?obj(st.ergebnis):{};
-                if(st.befehl!==SERVER_COMMAND[name] || Object.keys(args).some(key=>!['sendekennung','employee_uuid'].includes(key))
+                if(st.befehl!==SERVER_COMMAND[name] || Object.keys(args).some(key=>!['sendekennung','employee_uuid','aufsichts_begruendung'].includes(key))
                     || (action[name]&&result.aktion!==undefined&&result.aktion!==action[name]))
                     return {success:false,error_code:224,sendekennung:id,message:'Cannot verify this request against the original after restart; query get_send_status, or resume the original tool using only sendekennung'};
                 if(st.status==='fest'&&name==='share_folder'){
@@ -240,7 +240,11 @@ export class FolderTools {
             wire = { ...wire, ...await buildShare(name, args, tree, { call: this.deps.call, master: () => this.master(), recipient: n => this.recipient(n) }) };
         }
         else if (name === 'copy_folder_to_own') {
-            parts = await this.copyPayload(tree, args, employee);
+            const preview=await this.deps.call('preview_copy_folder',{...employee,quelle_folder_uuid:args.quelle_folder_uuid,ziel_parent_uuid:args.ziel_parent_uuid??null});this.requireSuccess(preview);
+            if(!Array.isArray(preview.zugriff)||typeof preview.vorschau_stand!=='string')throw new Error('Invalid copy preview');
+            if(preview.zugriff.length&&args.vorschau_stand!==preview.vorschau_stand)
+                return {success:false,error_code:'FOLDER_CONFIRMATION_REQUIRED',message:'Confirm the listed recipients before copying',zugriff:preview.zugriff,vorschau_stand:preview.vorschau_stand,sendekennung:id};
+            parts = await this.copyPayload(tree, args, employee,preview);
             wire = { ...wire };
         }
         else
@@ -371,18 +375,21 @@ export class FolderTools {
             }
         }
     }
-    private async copyPayload(tree: Ordnerbaum, args: Obj, employee: Obj): Promise<string> {
+    private async copyPayload(tree: Ordnerbaum, args: Obj, employee: Obj, preview:Obj): Promise<string> {
         const source = this.folder(tree, args.quelle_folder_uuid);
         const target = args.ziel_parent_uuid == null ? null : this.folder(tree, args.ziel_parent_uuid);
         if (target && !target.roh.ich_bin_eigentuemer)
             throw new Error('Copy destination must be owned by you');
-        const circle = target ? tree.antwort.kreise.find(k => k.kreis_uuid === target.roh.kreis_uuid) : tree.antwort.kreise.find(k => k.ist_privatkreis);
+        const circle = tree.antwort.kreise.find(k => k.kreis_uuid === preview.kreis_uuid);
+        const parentCircle=tree.antwort.kreise.find(k=>k.kreis_uuid===preview.eltern_kreis_uuid);
+        const parentKey=parentCircle?tree.kreisSchluessel.get(parentCircle.kreis_uuid):undefined;
         const key = circle ? tree.kreisSchluessel.get(circle.kreis_uuid) : undefined;
         const publicKeys = this.deps.publicKeys();
-        if (!circle || !key || !publicKeys)
-            throw new Error('Copy target keys unavailable');
-        const rows: Obj[] = [{ t: 'kopf', quelle_folder_uuid: source.uuid, ziel_parent_uuid: target?.uuid ?? null, erwartete_freigabe_version_ziel: circle.freigabe_version, target_x25519_public_key: toHex(publicKeys.x25519), target_mlkem_public_key: toHex(publicKeys.mlkem), employee_uuid: employee.employee_uuid ?? null }];
-        const uuids = teilbaum(tree, source.uuid).filter(u => this.folder(tree, u).roh.zustand === 'aktiv');
+        if (!circle || !key || !parentCircle || !parentKey || !publicKeys || key.version!==preview.kreis_schluessel_version || parentKey.version!==preview.eltern_kreis_schluessel_version)
+            throw new Error('Copy target keys unavailable or changed');
+        const rows: Obj[] = [{ t: 'kopf', quelle_folder_uuid: source.uuid, ziel_parent_uuid: target?.uuid ?? null, erwartete_freigabe_version_ziel: preview.freigabe_version, vorschau_stand:preview.vorschau_stand, target_x25519_public_key: toHex(publicKeys.x25519), target_mlkem_public_key: toHex(publicKeys.mlkem), employee_uuid: employee.employee_uuid ?? null }];
+        if(!Array.isArray(preview.quelle_ordner)||preview.quelle_ordner.some(u=>typeof u!=='string')||!preview.quelle_ordner.includes(source.uuid))throw new Error('Invalid readable copy source');
+        const uuids = preview.quelle_ordner as string[];
         const map = new Map(uuids.map(u => [u, randomUUID()]));
         for (const uuid of uuids) {
             const f = this.folder(tree, uuid);
@@ -392,7 +399,8 @@ export class FolderTools {
             const fresh = map.get(uuid)!;
             const parent = uuid === source.uuid ? null : map.get(f.roh.parent_uuid ?? '') ?? null;
             const kd = kDef(key.k, circle.kreis_uuid, key.version);
-            rows.push({ t: 'ordner', quelle_uuid: uuid, neue_uuid: fresh, neue_parent_uuid: parent, legacy_encrypted_name: await this.writers().altVerschluesseln(content.name), definition: { name_ct: await nameVerschluesseln(kd, content.name, fresh, circle.kreis_uuid, key.version, 1), felder_ct: content.felder ? await felderVerschluesseln(kd, content.felder, fresh, circle.kreis_uuid, key.version, 1) : null, kreis_uuid: circle.kreis_uuid, kreis_schluessel_version: key.version }, name_index: { wert: toBase64(blindIndex(kIdx(key.k, circle.kreis_uuid, key.version), parent ?? target?.uuid ?? null, content.name)), kreis_uuid: circle.kreis_uuid, kreis_schluessel_version: key.version } });
+            const indexCircle=uuid===source.uuid?parentCircle:circle,indexKey=uuid===source.uuid?parentKey:key;
+            rows.push({ t: 'ordner', quelle_uuid: uuid, neue_uuid: fresh, neue_parent_uuid: parent, legacy_encrypted_name: await this.writers().altVerschluesseln(content.name), definition: { name_ct: await nameVerschluesseln(kd, content.name, fresh, circle.kreis_uuid, key.version, 1), felder_ct: content.felder ? await felderVerschluesseln(kd, content.felder, fresh, circle.kreis_uuid, key.version, 1) : null, kreis_uuid: circle.kreis_uuid, kreis_schluessel_version: key.version }, name_index: { wert: toBase64(blindIndex(kIdx(indexKey.k,indexCircle.kreis_uuid,indexKey.version), parent ?? target?.uuid ?? null, content.name)), kreis_uuid:indexCircle.kreis_uuid, kreis_schluessel_version:indexKey.version } });
         }
         for (const row of rows.slice(1)) {
             const uuid = text(row.neue_uuid, 'neue_uuid'), sourceFolder = this.folder(tree, row.quelle_uuid);

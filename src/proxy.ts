@@ -1,6 +1,7 @@
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {FolderOutbox} from './folders/outbox.js';
+import {auditMailKey,encryptReason,openEmployeeKeys,reasonInput,type SupervisionReason} from './folders/supervision.js';
 /**
  * MCP Decrypting Proxy
  *
@@ -106,6 +107,51 @@ export class McpDecryptingProxy {
     private endpoint: string;
     private apiKey: string;
     private folderToolsInstance: FolderTools | null = null;
+    private supervisedEmployee: string | null = null;
+    private supervisionReasons = new Map<string,SupervisionReason>();
+    private async folderContext(args:Record<string,unknown>):Promise<McpDecryptingProxy>{
+        const employee=args.employee_uuid;
+        if(employee===undefined||employee===null||employee==='')return this;
+        if(typeof employee!=='string')throw new Error('employee_uuid must be a UUID');
+        if(this.supervisedEmployee===employee)return this;
+        if(!this.privateKeys)throw new Error('Owner vault is locked');
+        const input=args.aufsichts_begruendung===undefined?this.supervisionReasons.get(employee)??null:reasonInput(args.aufsichts_begruendung);
+        const call=async(name:string,parameters:Record<string,unknown>):Promise<Record<string,unknown>>=>{
+            const response=await this.forwardToServer({jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:parameters}});
+            if(response.error)throw new Error(response.error.message);
+            const data=this.parseToolContent(response);if(!data)throw new Error('Invalid supervision response');
+            if((response.result as McpToolResult).isError)throw new FolderServerError({...data,success:false});
+            return data;
+        };
+        const info=await call('get_folder_supervision_info',{employee_uuid:employee});
+        const encryptedReason=await encryptReason(info,employee,'SUPERVISION_ACCESS',input);
+        const data=await call('get_folder_supervision_keys',{employee_uuid:employee,...encryptedReason});
+        const keys=await openEmployeeKeys(data,this.privateKeys);
+        const context=new McpDecryptingProxy({endpoint:this.endpoint,apiKey:this.apiKey,vaultKey:'',preloadOcr:false});
+        context.masterKey=keys.master;context.privateKeys=keys.privateKeys;context.publicKeys=keys.publicKeys;context.supervisedEmployee=employee;
+        context.forwardToServer=async(request:JsonRpcRequest):Promise<JsonRpcResponse>=>{
+            const original=String(request.params?.name??'');
+            const name=original==='read_email'?'get_folder_mail':original==='list_folders'?'get_folder_tree':original;
+            const parameters={...((request.params?.arguments as Record<string,unknown>)??{}),employee_uuid:employee};
+            const action=name==='get_folder_mail'?'SUPERVISION_VIEW_EMAIL':FOLDER_WRITE_TOOLS.includes(name)||name==='store_folder_mail_keys'?'SUPERVISION_CHANGE_FOLDER':null;
+            const reason=info.target_kind==='MENSCH'&&action?await encryptReason(info,employee,action,input):{};
+            const response=await this.forwardToServer({...request,params:{...request.params,name,arguments:{...parameters,...reason}}});
+            if(name==='get_folder_mail'&&info.target_kind==='MENSCH'){
+                const mail=this.parseToolContent(response);
+                const audit=mail?.audit_bezug as {audit_uuid:string;objekte:{object_type:string;object_uuid:string}[]}|undefined;
+                if(mail&&audit?.objekte.some(o=>o.object_type==='EMAIL'&&o.object_uuid===mail.uuid)){
+                    const content=await resolveContentKey(String(mail.wrapped_ephemeral_key),String(mail.uuid),keys.master,keys.privateKeys);
+                    const wrapped=await auditMailKey(info,audit.audit_uuid,String(mail.uuid),content.key,keys.master);
+                    const stored=await call('store_folder_audit_keys',{audit_uuid:audit.audit_uuid,keys:[wrapped]});
+                    if(stored.success===false)throw new FolderServerError(stored);
+                }
+            }
+            return response;
+        };
+        if(input)this.supervisionReasons.set(employee,input);
+        return context;
+    }
+
     private folderTools(): FolderTools {
         return this.folderToolsInstance ??= new FolderTools({
             outbox:new FolderOutbox(join(process.env.XDG_STATE_HOME??join(homedir(),'.local','state'),'aionda-mail-mcp','folder-outbox',createHash('sha256').update(this.endpoint+'\0'+this.apiKey).digest('hex'))),
@@ -332,9 +378,13 @@ export class McpDecryptingProxy {
             const toolName = (request.params?.name as string) || '';
             if (FOLDER_READ_TOOLS.includes(toolName) || FOLDER_WRITE_TOOLS.includes(toolName)) {
                 let output: Record<string, unknown>;
-                try { output=await this.folderTools().execute(toolName,(request.params?.arguments as Record<string,unknown>)??{}); }
+                try { const args=(request.params?.arguments as Record<string,unknown>)??{};const context=toolName==='get_send_status'?this:await this.folderContext(args);output=await context.folderTools().execute(toolName,args); }
                 catch(error){output=error instanceof FolderServerError?error.result:{success:false,error_code:'FOLDER_CLIENT_ERROR',message:error instanceof Error?error.message:String(error)};}
                 return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:output.success===false}};
+            }
+            if(toolName==='list_folders'&&(request.params?.arguments as Record<string,unknown>|undefined)?.employee_uuid&&this.supervisedEmployee===null){
+                try{return await (await this.folderContext(request.params!.arguments as Record<string,unknown>)).handleRequest(request);}
+                catch(error){const output=error instanceof FolderServerError?error.result:{success:false,error_code:'FOLDER_CLIENT_ERROR',message:error instanceof Error?error.message:String(error)};return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:true}};}
             }
             if (toolName === 'move_email') {
                 const crossVaultResult = await this.maybeCrossVaultMove(request);
