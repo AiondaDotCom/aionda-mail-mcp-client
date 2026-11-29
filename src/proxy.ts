@@ -1,3 +1,8 @@
+import {homedir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {OrdnerBauFehler} from './folders/ordner-schreiben.js';
+import {FolderOutbox} from './folders/outbox.js';
+import {auditMailKey,encryptReason,openEmployeeKeys,reasonInput,type SupervisionReason} from './folders/supervision.js';
 /**
  * MCP Decrypting Proxy
  *
@@ -12,11 +17,12 @@
  * @company Aionda GmbH
  */
 import { webcrypto } from 'node:crypto';
+import { FolderTools, FolderServerError, FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from './folders/tools.js';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { decryptEmail, resolveContentKey } from './crypto/email-decryptor.js';
-import { decryptAesGcm, decryptPhpAesGcm, decryptClientAesGcm, encryptPhpAesGcm, decryptVaultData, encryptVaultData } from './crypto/aes-gcm.js';
+import { decryptAesGcm, decryptPhpAesGcm, decryptClientAesGcm, decryptVaultData, encryptVaultData } from './crypto/aes-gcm.js';
 import { decompress } from './crypto/decompression.js';
 import { isBucketPadded, unpadFromBucket } from './crypto/bucket-padding.js';
 import { fromBase64, fromHex, toBase64, toHex } from './crypto/encoding.js';
@@ -101,6 +107,74 @@ export function throwOnServerError(response: JsonRpcResponse): void {
 export class McpDecryptingProxy {
     private endpoint: string;
     private apiKey: string;
+    private folderToolsInstance: FolderTools | null = null;
+    private supervisedEmployee: string | null = null;
+    private supervisionReasons = new Map<string,SupervisionReason>();
+    private async folderContext(args:Record<string,unknown>):Promise<McpDecryptingProxy>{
+        const employee=args.employee_uuid;
+        if(employee===undefined||employee===null||employee==='')return this;
+        if(typeof employee!=='string')throw new Error('employee_uuid must be a UUID');
+        if(this.supervisedEmployee===employee)return this;
+        if(!this.privateKeys)throw new Error('Owner vault is locked');
+        const input=args.aufsichts_begruendung===undefined?this.supervisionReasons.get(employee)??null:reasonInput(args.aufsichts_begruendung);
+        const call=async(name:string,parameters:Record<string,unknown>):Promise<Record<string,unknown>>=>{
+            const response=await this.forwardToServer({jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:parameters}});
+            if(response.error)throw new Error(response.error.message);
+            const data=this.parseToolContent(response);if(!data)throw new Error('Invalid supervision response');
+            if((response.result as McpToolResult).isError)throw new FolderServerError({...data,success:false});
+            return data;
+        };
+        const info=await call('get_folder_supervision_info',{employee_uuid:employee});
+        const encryptedReason=await encryptReason(info,employee,'SUPERVISION_ACCESS',input);
+        const data=await call('get_folder_supervision_keys',{employee_uuid:employee,...encryptedReason});
+        const keys=await openEmployeeKeys(data,this.privateKeys);
+        const context=new McpDecryptingProxy({endpoint:this.endpoint,apiKey:this.apiKey,vaultKey:'',preloadOcr:false});
+        context.masterKey=keys.master;context.privateKeys=keys.privateKeys;context.publicKeys=keys.publicKeys;context.supervisedEmployee=employee;
+        context.forwardToServer=async(request:JsonRpcRequest):Promise<JsonRpcResponse>=>{
+            const original=String(request.params?.name??'');
+            const name=original==='read_email'?'get_folder_mail':original==='list_folders'?'get_folder_tree':original;
+            const parameters={...((request.params?.arguments as Record<string,unknown>)??{}),employee_uuid:employee};
+            const action=name==='get_folder_mail'?'SUPERVISION_VIEW_EMAIL':FOLDER_WRITE_TOOLS.includes(name)||name==='store_folder_mail_keys'?'SUPERVISION_CHANGE_FOLDER':null;
+            const reason=info.target_kind==='MENSCH'&&action?await encryptReason(info,employee,action,input):{};
+            const response=await this.forwardToServer({...request,params:{...request.params,name,arguments:{...parameters,...reason}}});
+            if(name==='get_folder_mail'&&info.target_kind==='MENSCH'){
+                const mail=this.parseToolContent(response);
+                const audit=mail?.audit_bezug as {audit_uuid:string;objekte:{object_type:string;object_uuid:string}[]}|undefined;
+                if(mail&&audit?.objekte.some(o=>o.object_type==='EMAIL'&&o.object_uuid===mail.uuid)){
+                    const content=await resolveContentKey(String(mail.wrapped_ephemeral_key),String(mail.uuid),keys.master,keys.privateKeys);
+                    const wrapped=await auditMailKey(info,audit.audit_uuid,String(mail.uuid),content.key,keys.master);
+                    const stored=await call('store_folder_audit_keys',{audit_uuid:audit.audit_uuid,keys:[wrapped]});
+                    if(stored.success===false)throw new FolderServerError(stored);
+                }
+            }
+            return response;
+        };
+        if(input)this.supervisionReasons.set(employee,input);
+        return context;
+    }
+
+    private folderTools(): FolderTools {
+        return this.folderToolsInstance ??= new FolderTools({
+            outbox:new FolderOutbox(join(process.env.XDG_STATE_HOME??join(homedir(),'.local','state'),'aionda-mail-mcp','folder-outbox',createHash('sha256').update(this.endpoint+'\0'+this.apiKey).digest('hex'))),
+            masterKey:()=>this.masterKey,privateKeys:()=>this.privateKeys,publicKeys:()=>this.publicKeys,
+            call:async(name,args):Promise<Record<string,unknown>>=>{
+                const response=await this.forwardToServer({jsonrpc:'2.0',id:Date.now(),method:'tools/call',params:{name,arguments:args}});
+                if(response.error)throw new Error(response.error.message);
+                const data=this.parseToolContent(response);if(!data)throw new Error('Invalid MCP folder response');
+                return {...data,success:(response.result as McpToolResult).isError!==true};
+            },
+            decryptEmail:async(email):Promise<Record<string,unknown>>=>this.tryDecryptEmailSummary(email as unknown as EncryptedEmail),
+            contentKey:async(mail,attachment):Promise<Uint8Array>=>{
+                if(!this.masterKey||!this.privateKeys)throw new Error('Vault locked');
+                const shared=await this.getSharedFolderEphemeralKey(mail);
+                if(!attachment || !attachment.wrapped_ephemeral_key || attachment.wrapped_ephemeral_key===mail.wrapped_ephemeral_key){
+                    if(shared)return shared;
+                }
+                const wrapped=String((attachment??mail).wrapped_ephemeral_key??mail.wrapped_ephemeral_key??'');
+                return (await resolveContentKey(wrapped,String(mail.uuid),this.masterKey,this.privateKeys)).key;
+            },
+        });
+    }
     private masterKey: Uint8Array | null = null;
     /** Persönlicher Schlüssel eines Menschen: Server kennt den Hauptschlüssel nicht. */
     private personalKey = false;
@@ -298,11 +372,41 @@ export class McpDecryptingProxy {
     /**
      * Handle a JSON-RPC request from stdio, forward to server, decrypt if needed
      */
+    /** Translate only typed local business refusals; crypto/runtime failures stay client errors. */
+    private folderFailure(error: unknown, toolName: string): Record<string, unknown> {
+        if (error instanceof FolderServerError) return error.result;
+        if (error instanceof OrdnerBauFehler) {
+            switch (error.grund) {
+                case 'recht_fehlt': return {success: false, error_code: 210, grund: 'stufe'};
+                case 'freigabewurzel': return {success: false, error_code: 210, grund: 'freigabewurzel'};
+                case 'eltern_fehlt':
+                case 'eltern_geloescht': return {success: false, error_code: 211, rolle: toolName === 'create_folder' ? 'eltern' : 'ordner'};
+                case 'nicht_eingerichtet': return {success: false, error_code: 223};
+                case 'name_fehlt':
+                case 'name_ungueltig':
+                case 'nichts_geaendert': return {success: false, error_code: 8};
+                // Missing local keys are not a server-declared pending key or a stale index.
+                case 'schluessel_fehlt': break;
+            }
+        }
+        return {success: false, error_code: 'FOLDER_CLIENT_ERROR', message: error instanceof Error ? error.message : String(error)};
+    }
+
     async handleRequest(request: JsonRpcRequest): Promise<JsonRpcResponse> {
         // Encrypt plaintext fields before forwarding (Zero-Knowledge)
         if (request.method === 'tools/call') {
             // Intercept move_email for cross-vault moves (shared folder → own vault)
             const toolName = (request.params?.name as string) || '';
+            if (FOLDER_READ_TOOLS.includes(toolName) || FOLDER_WRITE_TOOLS.includes(toolName)) {
+                let output: Record<string, unknown>;
+                try { const args=(request.params?.arguments as Record<string,unknown>)??{};const context=toolName==='get_send_status'?this:await this.folderContext(args);output=await context.folderTools().execute(toolName,args); }
+                catch(error){output=this.folderFailure(error,toolName);}
+                return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:output.success===false}};
+            }
+            if(toolName==='list_folders'&&(request.params?.arguments as Record<string,unknown>|undefined)?.employee_uuid&&this.supervisedEmployee===null){
+                try{return await (await this.folderContext(request.params!.arguments as Record<string,unknown>)).handleRequest(request);}
+                catch(error){const output=this.folderFailure(error,toolName);return {jsonrpc:'2.0',id:request.id,result:{content:[{type:'text',text:JSON.stringify(output)}],isError:true}};}
+            }
             if (toolName === 'move_email') {
                 const crossVaultResult = await this.maybeCrossVaultMove(request);
                 if (crossVaultResult) return crossVaultResult;
@@ -392,19 +496,6 @@ export class McpDecryptingProxy {
         // Read file attachments from disk and convert to base64
         if (['send_email', 'reply_email', 'forward_email'].includes(toolName) && Array.isArray(args.attachments)) {
             args.attachments = await this.loadAttachmentFiles(args.attachments as Record<string, unknown>[]);
-        }
-
-        if (toolName === 'create_folder' && typeof args.name === 'string') {
-            const plaintext = new TextEncoder().encode(args.name);
-            const encrypted = await encryptPhpAesGcm(plaintext, this.masterKey);
-            const { name: _removed, ...rest } = args;
-            return {
-                ...request,
-                params: {
-                    ...request.params,
-                    arguments: { ...rest, encrypted_name: toBase64(encrypted) },
-                },
-            };
         }
 
         // Calendar event encryption (create_event, update_event)
@@ -688,6 +779,10 @@ export class McpDecryptingProxy {
         }
 
         let modified = false;
+        if (toolName === 'list_folders' && Array.isArray(data.ordner) && Array.isArray(data.kreise)) {
+            data = await this.folderTools().decryptList(data);
+            modified = true;
+        }
 
         // Decrypt email lists (list_emails)
         if (data.emails && Array.isArray(data.emails)) {

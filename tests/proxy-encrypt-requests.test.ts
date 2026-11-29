@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 vi.mock('tesseract.js', () => ({ createWorker: vi.fn() }));
 
+import { umschlagEigentuemerVerpacken, nameEntschluesseln, kDef } from '../src/folders/ordner-krypto';
 import { McpDecryptingProxy } from '../src/proxy';
 import { decryptClientAesGcm, decryptPhpAesGcm, decryptVaultData } from '../src/crypto/aes-gcm';
 import { fromBase64, toBase64 } from '../src/crypto/encoding';
@@ -41,19 +42,26 @@ const sent = (calls: ServerCall[], name: string): Record<string, unknown> => {
 
 describe('create_folder', () => {
     it('verschlüsselt den Ordnernamen mit dem Master Key, der Klartext geht nicht raus', async () => {
-        const calls = fakeServer(() => ({ success: true }));
-        await newProxy().handleRequest(toolCall('create_folder', { name: 'Steuer 2026', parent: 'p1' }));
+        const circle='11111111-1111-4111-8111-111111111111';
+        const key=new Uint8Array(32).fill(42);
+        const envelope=toBase64(await umschlagEigentuemerVerpacken(vault.masterKey,key,circle,1));
+        const calls = fakeServer(name => name==='get_folder_tree'?{success:true,ordner:[],kreise:[{kreis_uuid:circle,ist_privatkreis:true,schluessel_version:1,umschlag:{art:'eigentuemer',schluessel_version:1,umschlag:envelope}}]}:({ success: true }));
+        await newProxy().handleRequest(toolCall('create_folder', { name: 'Steuer 2026', parent_uuid: null }));
 
         const args = sent(calls, 'create_folder');
         expect(args).not.toHaveProperty('name');
-        expect(args.parent).toBe('p1');
-        expect(dec(await decryptPhpAesGcm(fromBase64(String(args.encrypted_name)), vault.masterKey))).toBe('Steuer 2026');
+        expect(args.parent_uuid).toBeNull();
+        expect(dec(await decryptPhpAesGcm(fromBase64(String(args.legacy_encrypted_name)), vault.masterKey))).toBe('Steuer 2026');
+        const definition=args.definition as Record<string,unknown>;
+        expect(await nameEntschluesseln(kDef(key,circle,1),String(definition.name_ct),String(args.folder_uuid),circle,1,1)).toBe('Steuer 2026');
+        expect(JSON.stringify(args)).not.toContain('Steuer 2026');
     });
 
     it('ohne Master Key wird nichts verändert', async () => {
         const calls = fakeServer(() => ({ success: true }));
-        await newProxy(false).handleRequest(toolCall('create_folder', { name: 'Klartext' }));
-        expect(sent(calls, 'create_folder')).toEqual({ name: 'Klartext' });
+        const result=await newProxy(false).handleRequest(toolCall('create_folder', { name: 'Klartext' }));
+        expect(result.result).toMatchObject({isError:true});
+        expect(calls).toHaveLength(0);
     });
 });
 
