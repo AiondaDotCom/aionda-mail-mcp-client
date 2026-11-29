@@ -18,19 +18,16 @@
 import { toBase64 } from '../crypto/encoding.js';
 
 import type { OrdnerV2, Ordnerbaum } from './ordner-baum.js';
-import { istUngewiss } from './ordner-einrichtung.js';
 import {
     aadDefinition,
     anzeigeName,
     blindIndex,
-    felderEntschluesseln,
     felderGleich,
     felderVerschluesseln,
     felderZuJson,
     istLeer,
     kDef,
     kIdx,
-    nameEntschluesseln,
     nameVerschluesseln,
     normalisiereName,
     utf8,
@@ -38,26 +35,6 @@ import {
     type OrdnerFelder
 } from './ordner-krypto.js';
 import { altnameRundlauf, felderRundlauf, nameRundlauf } from './ordner-rundlauf.js';
-
-export const ERR_NAME_TAKEN = 207;
-export const ERR_DEF_VERSION_STALE = 208;
-export const ERR_RIGHT_MISSING = 210;
-export const ERR_GONE = 211;
-export const ERR_INDEX_BASIS_STALE = 212;
-export const ERR_NOT_SET_UP = 223;
-export const ERR_CLIENT_UPDATE_REQUIRED = 226;
-// Stufe 3 (ordner-v2.md 7.5-7.14, 8). // #29724d75
-export const ERR_INVALID_PARAMETERS = 8;
-export const ERR_QUOTA_EXCEEDED = 140;
-export const ERR_VERSION_STALE = 209;
-export const ERR_ALREADY_DELETED = 213;
-export const ERR_ALREADY_RESTORED = 214;
-export const ERR_UNDO_NOT_POSSIBLE = 215;
-export const ERR_FINAL_DELETED = 216;
-export const ERR_DESTROYED = 217;
-export const ERR_ORIGINAL_TARGET_GONE = 220;
-export const ERR_TARGET_INVALID = 221;
-export const ERR_KEYS_INCOMPLETE = 222;
 
 export interface SchreibAbhaengigkeiten {
     /** Altname mit dem Master-Key (Format `vault_list_folders`) */
@@ -228,32 +205,6 @@ async function felderLeerBlob(kd: Uint8Array, felder: OrdnerFelder, f: string, k
     return toBase64(await versiegeln(kd, utf8(felderZuJson(felder)), aadDefinition('felder', f, k, v, dv)));
 }
 
-// ============================================================================
-// Antworten (Abschnitte 2, 7.1, 7.2, 8)
-// ============================================================================
-
-export type Ausgang =
-    | { art: 'gespeichert'; antwort: Record<string, unknown> }
-    | { art: 'ungewiss' }
-    | { art: 'recht_fehlt'; grund: string }
-    | { art: 'weg'; rolle: string; von: string | null }
-    | { art: 'name_vergeben' }
-    | { art: 'konflikt'; aktuell: Record<string, unknown> | null }
-    | { art: 'neu_bilden'; grund: string }
-    | { art: 'nicht_eingerichtet'; grund: string }
-    // Stufe 3 // #29724d75
-    | { art: 'veraltet'; grund: string; aktuell: unknown }
-    | { art: 'schon_geloescht'; von: string | null }
-    | { art: 'schon_wiederhergestellt'; uuid: string }
-    | { art: 'rueckgaengig_unmoeglich'; grund: string }
-    | { art: 'endgueltig_geloescht'; uuid: string; vernichtungAb: string | null }
-    | { art: 'vernichtet'; uuid: string; grund: string }
-    | { art: 'ursprung_fehlt'; folderUuid: string }
-    | { art: 'ziel_ungueltig'; grund: string }
-    | { art: 'pflicht'; fehlt: PflichtEintrag[]; ueberzaehlig: PflichtEintrag[]; luecken: Array<{ folder_uuid: string; empfaenger: string }>; schluesselVeraltet: string[] }
-    | { art: 'kontingent'; benoetigt: number; frei: number }
-    | { art: 'abgelehnt'; code: number; msg: string; grund?: string };
-
 /** Ein Eintrag aus `fehlt`/`ueberzaehlig` (ordner-v2.md 6.2 Schritt 6). */
 export interface PflichtEintrag {
     art: 'umschlag' | 'definition' | 'index' | 'kreis' | 'kapsel' | string;
@@ -268,101 +219,4 @@ export interface PflichtEintrag {
     eltern_ist_privatkreis?: boolean;
     eltern_wurzel_folder_uuid?: string | null;
     grund?: string;
-}
-
-function liste<T>(wert: unknown): T[] {
-    return Array.isArray(wert) ? (wert as T[]) : [];
-}
-
-function vonAus(a: Record<string, unknown>): string | null {
-    const g = a.geloescht as { von?: { anzeigename?: string; name?: string } | null } | undefined;
-    return g?.von?.anzeigename || g?.von?.name || null;
-}
-
-export function ordneAntwort(antwort: Record<string, unknown> | null): Ausgang {
-    if (istUngewiss(antwort)) { return { art: 'ungewiss' }; }
-    const a = antwort as Record<string, unknown>;
-    if (a.success === true) { return { art: 'gespeichert', antwort: a }; }
-    const code = Number(a.error_code);
-    const grund = String(a.grund ?? '');
-    switch (code) {
-        case ERR_RIGHT_MISSING: return { art: 'recht_fehlt', grund };
-        case ERR_GONE: return { art: 'weg', rolle: String(a.rolle ?? ''), von: vonAus(a) };
-        case ERR_NAME_TAKEN: return { art: 'name_vergeben' };
-        case ERR_DEF_VERSION_STALE: return { art: 'konflikt', aktuell: (a.aktuell as Record<string, unknown> | undefined) ?? null };
-        case ERR_INDEX_BASIS_STALE: return { art: 'neu_bilden', grund };
-        case ERR_NOT_SET_UP: return { art: 'nicht_eingerichtet', grund };
-        default: return ordneStufe3(a, code, grund);
-    }
-}
-
-/** Ausgänge der Befehle aus Stufe 3 (7.7, 7.8, 7.10-7.12). // #29724d75 */
-function ordneStufe3(a: Record<string, unknown>, code: number, grund: string): Ausgang {
-    const uuid = String(a.uuid ?? a.folder_uuid ?? '');
-    switch (code) {
-        case ERR_VERSION_STALE: return { art: 'veraltet', grund, aktuell: a.aktuell ?? null };
-        case ERR_ALREADY_DELETED: return { art: 'schon_geloescht', von: vonAus(a) };
-        case ERR_ALREADY_RESTORED: return { art: 'schon_wiederhergestellt', uuid };
-        case ERR_UNDO_NOT_POSSIBLE: return { art: 'rueckgaengig_unmoeglich', grund };
-        case ERR_FINAL_DELETED: return { art: 'endgueltig_geloescht', uuid, vernichtungAb: a.vernichtung_ab ? String(a.vernichtung_ab) : null };
-        case ERR_DESTROYED: return { art: 'vernichtet', uuid, grund };
-        case ERR_ORIGINAL_TARGET_GONE: return { art: 'ursprung_fehlt', folderUuid: String(a.folder_uuid ?? '') };
-        case ERR_TARGET_INVALID: return { art: 'ziel_ungueltig', grund };
-        case ERR_KEYS_INCOMPLETE: return {
-            art: 'pflicht',
-            fehlt: liste<PflichtEintrag>(a.fehlt),
-            ueberzaehlig: liste<PflichtEintrag>(a.ueberzaehlig),
-            luecken: liste<{ folder_uuid: string; empfaenger: string }>(a.luecken),
-            schluesselVeraltet: liste<string>(a.empfaenger_schluessel_veraltet)
-        };
-        case ERR_QUOTA_EXCEEDED: return { art: 'kontingent', benoetigt: Number(a.benoetigt ?? 0), frei: Number(a.frei ?? 0) };
-        default: return { art: 'abgelehnt', code, msg: String(a.msg ?? ''), ...(grund ? { grund } : {}) };
-    }
-}
-
-// ============================================================================
-// Lokale Namensprüfung (Entscheidungen 1, 32, 43) und gespeicherter Stand (208)
-// ============================================================================
-
-function gleicheBytes(a: Uint8Array, b: Uint8Array): boolean {
-    return a.length === b.length && a.every((x, i) => x === b[i]);
-}
-
-/**
- * Gibt es den Namen im Elternordner schon (lokal, inkl. Postausgang)?
- * Gleich heißt: gleiche Normalisierung (3.3) – Groß-/Kleinschreibung und
- * Leerzeichen am Rand zählen nicht.
- */
-export function nameVergebenLokal(
-    baum: Ordnerbaum, elternUuid: string | null, name: string, ohneUuid: string | null, imPostausgang: string[] = []
-): string | null {
-    let soll: Uint8Array;
-    try { soll = normalisiereName(name); } catch { return null; }
-    const eltern = elternOrdner(baum, elternUuid);
-    const geschwister = baum.ordner.filter(o => o.uuid !== ohneUuid && o.roh.zustand === 'aktiv' && o.roh.parent_uuid === elternUuid
-        && (eltern === null ? o.roh.ich_bin_eigentuemer : o.roh.eigentuemer.name === eltern.roh.eigentuemer.name)
-        && o.nameQuelle !== 'ausstehend');
-    for (const kandidat of [...geschwister.map(o => o.name), ...imPostausgang]) {
-        try {
-            if (gleicheBytes(normalisiereName(kandidat), soll)) { return kandidat; }
-        } catch { /* leerer Name zählt nicht */ }
-    }
-    return null;
-}
-
-/** `aktuell.definition` aus 208 mit den Kreisschlüsseln des Baums öffnen. */
-export async function oeffneDefinition(
-    baum: Ordnerbaum, folderUuid: string, d: { name_ct: string; name_def_version: number; felder_ct: string | null; felder_def_version: number | null; kreis_uuid: string; kreis_schluessel_version: number }
-): Promise<{ name: string; felder: OrdnerFelder } | null> {
-    const k = baum.kreisSchluessel.get(d.kreis_uuid);
-    if (!k || k.version !== d.kreis_schluessel_version) { return null; }
-    const kd = kDef(k.k, d.kreis_uuid, k.version);
-    try {
-        return {
-            name: await nameEntschluesseln(kd, d.name_ct, folderUuid, d.kreis_uuid, k.version, d.name_def_version),
-            felder: await felderEntschluesseln(kd, d.felder_ct, folderUuid, d.kreis_uuid, k.version, d.felder_def_version)
-        };
-    } catch {
-        return null;
-    }
 }

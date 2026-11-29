@@ -11,7 +11,7 @@ import { baueAnlage, baueBearbeitung, type PflichtEintrag, type SchreibAbhaengig
 import { bauePaket, type OffeneArbeit } from './ordner-einrichtung.js';
 import { bauePaketAusPflicht, inhaltAusBaum } from './ordner-paket.js';
 import { baueVerschiebung } from './ordner-verschieben.js';
-import { freigabeVersionen, teilbaum, ursprungsEltern, leseWiederherstellbar, neuerAltname } from './ordner-wiederherstellen.js';
+import { freigabeVersionen, ursprungsEltern, leseWiederherstellbar, neuerAltname } from './ordner-wiederherstellen.js';
 import { ladeWiederherstellbare, oeffneWiederherstellbar, baumMitWiederherstellbaren } from './ordner-wiederherstellbar.js';
 import { altnameRundlauf, nameRundlauf, felderRundlauf } from './ordner-rundlauf.js';
 import { buildShare } from './share.js';

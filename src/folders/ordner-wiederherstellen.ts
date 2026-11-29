@@ -13,46 +13,12 @@
 
 import type { DefinitionV2Roh, OrdnerV2, Ordnerbaum } from './ordner-baum.js';
 import { altnameRundlauf } from './ordner-rundlauf.js';
-import { nameGueltig, nameVergebenLokal, type SchreibAbhaengigkeiten } from './ordner-schreiben.js';
-
-export type ZielModus = 'urspruenglich' | 'oberste_ebene' | 'gewaehlt';
-
-export interface WiederherstellZiel {
-    modus: ZielModus;
-    /** Elternordner nachher (`null` = oberste Ebene) */
-    parentUuid: string | null;
-}
+import { nameGueltig, type SchreibAbhaengigkeiten } from './ordner-schreiben.js';
 
 /** Ursprünglicher Elternordner (Entscheidung 23). */
 export function ursprungsEltern(o: OrdnerV2): string | null {
     const g = o.roh.geloescht as { urspr_parent_uuid?: string | null } | null;
     return g && 'urspr_parent_uuid' in g ? (g.urspr_parent_uuid ?? null) : o.roh.parent_uuid;
-}
-
-/**
- * Ziel nach Entscheidung 23/42: der ursprüngliche Elternordner, wenn er noch
- * aktiv ist; sonst die oberste Ebene mit Hinweis (`hinweis = true`).
- */
-export function ursprungsZiel(baum: Ordnerbaum, o: OrdnerV2): { ziel: WiederherstellZiel; hinweis: boolean } {
-    const p = ursprungsEltern(o);
-    if (p === null) { return { ziel: { modus: 'urspruenglich', parentUuid: null }, hinweis: false }; }
-    const eltern = baum.ordner.find(x => x.uuid === p);
-    if (eltern && eltern.roh.zustand === 'aktiv' && eltern.roh.ich_bin_eigentuemer) {
-        return { ziel: { modus: 'urspruenglich', parentUuid: p }, hinweis: false };
-    }
-    return { ziel: { modus: 'oberste_ebene', parentUuid: null }, hinweis: true };
-}
-
-/** Gewähltes Ziel gültig? (vorhanden, aktiv, eigen, nicht im Postausgang gesperrt) */
-export function zielGueltig(baum: Ordnerbaum, parentUuid: string | null, gesperrt: Set<string>): boolean {
-    if (parentUuid === null) { return true; }
-    const z = baum.ordner.find(x => x.uuid === parentUuid);
-    return z !== undefined && z.roh.zustand === 'aktiv' && z.roh.ich_bin_eigentuemer && !gesperrt.has(parentUuid);
-}
-
-/** Name im Ziel schon vergeben (lokal, inkl. Postausgang)? */
-export function nameImZielVergeben(baum: Ordnerbaum, ziel: string | null, name: string, folderUuid: string, imPostausgang: string[]): boolean {
-    return nameVergebenLokal(baum, ziel, name, folderUuid, imPostausgang) !== null;
 }
 
 /**
@@ -70,39 +36,6 @@ export function freigabeVersionen(baum: Ordnerbaum, eigentuemer?: string): Recor
     return aus;
 }
 
-export type Auswahl = Array<{ art: 'ordner'; uuid: string; erwartete_struct_version: number } | { art: 'email'; uuid: string }>;
-
-export interface WiederherstellEingabe {
-    sendekennung: string;
-    quelle: 'geloescht' | 'wiederherstellbar';
-    auswahl: Auswahl;
-    ziel?: WiederherstellZiel;
-    freigaben?: 'wiederbeleben' | 'verwerfen';
-    freigabeVersionen?: Record<string, number>;
-    /** neuer Altname, nur bei genau einem Ordner und nur nach dem Rundlauf */
-    neuerAltname?: string;
-    paket?: Record<string, unknown>;
-}
-
-export function baueWiederherstellung(e: WiederherstellEingabe): Record<string, unknown> {
-    if (e.auswahl.length === 0 || e.auswahl.length > 500) { throw new Error('Auswahl 1-500'); }
-    const mitOrdner = e.auswahl.some(a => a.art === 'ordner');
-    const p: Record<string, unknown> = { sendekennung: e.sendekennung, quelle: e.quelle, auswahl: e.auswahl };
-    if (mitOrdner) {
-        if (!e.ziel || !e.freigaben) { throw new Error('Ziel und Freigaben sind Pflicht, sobald ein Ordner gewählt ist'); }
-        p.ziel = e.ziel.modus === 'gewaehlt' ? { modus: 'gewaehlt', parent_uuid: e.ziel.parentUuid } : { modus: e.ziel.modus };
-        p.freigaben = e.freigaben;
-        p.erwartete_freigabe_versionen = e.freigabeVersionen ?? {};
-        p.paket = e.paket ?? {};
-    }
-    if (e.neuerAltname !== undefined) {
-        if (e.auswahl.filter(a => a.art === 'ordner').length !== 1) { throw new Error('neuer_name nur bei genau einem Ordner'); }
-        if (e.neuerAltname === '') { throw new Error('leerer Altname'); }
-        p.neuer_name = { legacy_encrypted_name: e.neuerAltname };
-    }
-    return p;
-}
-
 /**
  * Neuer Altname für „bei gleichem Namen umbenennen“ (dupChoice): erst
  * bilden, dann über den ALTEN Leseweg zurücklesen; scheitert das, wirft der
@@ -113,17 +46,6 @@ export async function neuerAltname(name: string, folderUuid: string, deps: Pick<
     const alt = await deps.altVerschluesseln(name);
     await altnameRundlauf(alt, name, folderUuid, deps.altLesen);
     return alt;
-}
-
-/** Alle gelöschten Nachfahren (samt Ordner selbst) – sie kommen mit zurück. */
-export function teilbaum(baum: Ordnerbaum, folderUuid: string): string[] {
-    const aus = [folderUuid];
-    for (let i = 0; i < aus.length; i++) {
-        for (const o of baum.ordner) {
-            if (o.roh.parent_uuid === aus[i] && !aus.includes(o.uuid)) { aus.push(o.uuid); }
-        }
-    }
-    return aus;
 }
 
 // ============================================================================
@@ -178,12 +100,4 @@ export function leseWiederherstellbar(a: Record<string, unknown>): { ordner: Wie
         })),
         cursor: typeof a.cursor === 'string' && a.cursor !== '' ? a.cursor : null
     };
-}
-
-/**
- * Wer bekommt durch das Wiederherstellen wieder Zugriff? Aus der Pflicht des
- * Servers: jeder Mitglieds-Umschlag eines wieder aktiven Kreises.
- */
-export function zugriffNachher(fehlt: Array<{ art: string; rolle?: string; empfaenger?: string }>): string[] {
-    return [...new Set(fehlt.filter(e => e.art === 'umschlag' && e.rolle === 'mitglied' && e.empfaenger).map(e => e.empfaenger as string))];
 }

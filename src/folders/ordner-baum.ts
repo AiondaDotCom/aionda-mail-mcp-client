@@ -429,11 +429,6 @@ export function ordnerbaumZuListe(baum: Ordnerbaum, platzhalter: string): Listen
     return liste;
 }
 
-/** Ordner mit Namensdoppel (Server-Markierung `einrichtung = 'namensdoppel'`). */
-export function namensdoppelUuids(baum: Ordnerbaum): Set<string> {
-    return new Set(baum.ordner.filter(o => o.roh.einrichtung === 'namensdoppel').map(o => o.uuid));
-}
-
 // ============================================================================
 // 4.3 Bereichsvorgaben (Entscheidung 52)
 // ============================================================================
