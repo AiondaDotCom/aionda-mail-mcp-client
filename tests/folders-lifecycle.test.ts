@@ -24,7 +24,7 @@ describe('folder copy and share packets',()=>{
   const {resolveContentKey}=await import('../src/crypto/email-decryptor');const vault=await makeVault(),mail=randomUUID(),attachment=randomUUID();let r:Obj={},child:Obj={};
   const f=await fixture(async name=>name==='preview_copy_folder'?{success:true,zugriff:[],vorschau_stand:'token',quelle_ordner:[r.uuid,child.uuid],kreis_uuid:f.circle,kreis_schluessel_version:1,eltern_kreis_uuid:f.circle,eltern_kreis_schluessel_version:1,freigabe_version:1}:name==='get_folder_mail_index'?{success:true,total:1,uuids:[mail]}:name==='read_email'?{success:true,uuid:mail,attachments:[{uuid:attachment,wrapped_ephemeral_key:'usable'},{uuid:randomUUID(),wrapped_ephemeral_key:'broken'},{}]}:{success:true});
   r=await row(f);child=await row(f,{parent_uuid:r.uuid});f.deps.publicKeys=()=>vault.publicKeys;f.deps.contentKey=async(_m,a)=>{if(a?.wrapped_ephemeral_key==='broken')throw Error('missing');return vault.masterKey;};
-  expect((await f.tools.execute('copy_folder_to_own',{quelle_folder_uuid:r.uuid})).success).toBe(true);
+  expect((await f.tools.execute('copy_folder_to_own',{quelle_folder_uuid:r.uuid})).error_code).toBe(225);
   const rows=Buffer.from(String(f.calls.find(c=>c.name==='upload_folder_part')!.args.daten),'base64').toString().split('\n').map(s=>JSON.parse(s) as Obj);const mails=rows.filter(x=>x.t==='mail');expect(mails).toHaveLength(2);for(const m of mails){expect((m.anhaenge as Obj[])).toHaveLength(1);const raw=Buffer.from(String(m.wrapped_key),'base64').toString('hex');expect((await resolveContentKey(raw,String(m.neue_uuid),vault.masterKey,vault.privateKeys)).key).toEqual(vault.masterKey);}expect(rows[2].neue_parent_uuid).toBe(rows[1].neue_uuid);
  });
  it('builds a new share circle with definition, index and verified member envelope through the tool',async()=>{
@@ -33,4 +33,23 @@ describe('folder copy and share packets',()=>{
   r=await row(f);expect((await f.tools.execute('share_folder',{folder_uuid:r.uuid,person:'guest',stufe:'readonly'})).success).toBe(true);const packet=f.calls.find(c=>c.name==='share_folder')!.args.paket as Obj;expect(packet.kreise).toHaveLength(1);expect(packet.definitionen).toHaveLength(1);expect(packet.umschlaege).toHaveLength(1);
  });
  it('binds move index to a non-root destination and rejects missing target keys',async()=>{const f=await fixture(async()=>({success:true,vorschau:[],vorschau_stand:'token'})),source=await row(f),target=await row(f);expect((await f.tools.execute('move_folder',{folder_uuid:source.uuid,ziel_parent_uuid:target.uuid})).success).toBe(true);await expect(f.tools.execute('move_folder',{folder_uuid:source.uuid,ziel_parent_uuid:randomUUID()})).rejects.toThrow('Zielkreises');source.definition=null;source.legacy_encrypted_name=null;await expect(f.tools.execute('move_folder',{folder_uuid:source.uuid,ziel_parent_uuid:target.uuid})).rejects.toThrow('Name');});
+});
+describe('copy recipient setup survives restart',()=>{
+ it('keeps status reads read-only and retains ciphertext until every copied folder is ready',async()=>{
+  const {FolderOutbox}=await import('../src/folders/outbox');const {mkdtemp,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+  const directory=await mkdtemp(join(tmpdir(),'copy-recipient-'));try{
+   const f=await fixture(async()=>({success:true})),root=await row(f);await row(f,{parent_uuid:root.uuid});const id=randomUUID(),outbox=new FolderOutbox(directory);let fixed=false,fail=true,writes=0;
+   const result={success:true,kopie_uuid:root.uuid,ordner:2,zugriff:[{name:'guest',stufe:'readonly'}]};
+   const deps={...f.deps,outbox,call:async(name:string)=>{if(name==='get_send_status')return{success:true,bekannt:true,befehl:'vault_folder_copy',status:fixed?'fest':'in_arbeit',ergebnis:fixed?result:null};if(name==='get_folder_tree')return f.tree;if(name==='get_folder_mail_index'){writes++;if(fail)throw Error('offline');return{success:true,uuids:[],total:0};}throw Error('Unexpected '+name);}};
+   await outbox.save(id,{name:'copy_folder_to_own',hash:'original',employee:null,args:{sendekennung:id},parts:'opaque ciphertext'});
+   const first=new FolderTools(deps);expect((await first.execute('copy_folder_to_own',{sendekennung:id})).error_code).toBe(225);expect(writes).toBe(0);
+   fixed=true;expect(await first.execute('get_send_status',{sendekennung:id})).toMatchObject({success:false,status:'fest',nacharbeit_erforderlich:true});expect(writes).toBe(0);
+   expect(await first.execute('copy_folder_to_own',{sendekennung:id})).toMatchObject({success:false,error_code:11,nacharbeit_erforderlich:true});expect((await outbox.load(id) as Obj).parts).toBe('opaque ciphertext');
+   fail=false;const fresh=new FolderTools(deps);expect((await fresh.execute('copy_folder_to_own',{sendekennung:id})).success).toBe(true);expect(writes).toBe(3);const saved=await outbox.load(id) as Obj;expect(saved.copyReady).toBe(true);expect(saved.parts).toBeUndefined();expect((await fresh.execute('get_send_status',{sendekennung:id})).nacharbeit_erforderlich).toBeUndefined();expect((await fresh.execute('copy_folder_to_own',{sendekennung:id})).success).toBe(true);expect(writes).toBe(3);
+  }finally{await rm(directory,{recursive:true,force:true});}
+ });
+ it('refuses changed copied trees and recovers ledger-only private copies safely',async()=>{
+  const f=await fixture(async()=>({success:true})),root=await row(f);let result:Obj={success:true,kopie_uuid:root.uuid,ordner:2,zugriff:[{name:'guest'}]};const id=randomUUID();f.deps.call=async(name)=>name==='get_send_status'?{success:true,bekannt:true,befehl:'vault_folder_copy',status:'fest',ergebnis:result}:f.tree;
+  expect(await f.tools.execute('copy_folder_to_own',{sendekennung:id})).toMatchObject({success:false,nacharbeit_erforderlich:true,error_code:11});result={success:true,kopie_uuid:root.uuid,ordner:1,zugriff:[]};expect((await f.tools.execute('copy_folder_to_own',{sendekennung:id})).success).toBe(true);expect((await f.tools.execute('get_send_status',{sendekennung:id})).nacharbeit_erforderlich).toBeUndefined();
+ });
 });

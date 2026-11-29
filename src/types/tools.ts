@@ -1,3 +1,4 @@
+import type { SharedAttachmentFields } from '../crypto/shared-attachment-keys.js';
 /**
  * MCP Tool Input/Output Types
  * Derived from McpToolsService.php (26 tools)
@@ -120,7 +121,7 @@ export interface ReadEmailOutput {
     migration_status?: string;
 }
 
-export interface EncryptedAttachmentInfo {
+export interface EncryptedAttachmentInfo extends SharedAttachmentFields {
     uuid: string;
     encrypted_filename: string;
     encrypted_mimetype: string;

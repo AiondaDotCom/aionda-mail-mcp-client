@@ -1,3 +1,5 @@
+import { deriveFolderKey } from './crypto/key-derivation.js';
+import { decryptAesGcm } from './crypto/aes-gcm.js';
 /**
  * AiondaMailClient — High-level typed MCP client (library use)
  *
@@ -408,7 +410,7 @@ export class AiondaMailClient {
         const att = await this.getAttachment(attachmentUuid);
         try {
             if (this.proxy) return await this.proxy.decryptAttachmentContent(att);
-            return await decryptAttachmentRecord(att, this.masterKey!, this.privateKeys!);
+            return await decryptAttachmentRecord(att, this.masterKey!, this.privateKeys!, undefined, (uuid,shared)=>this.attachmentFolderKey(uuid,shared));
         } catch (error) {
             throw new McpDecryptionError(
                 `Failed to decrypt attachment ${attachmentUuid}: ${error instanceof Error ? error.message : String(error)}`
@@ -660,9 +662,24 @@ export class AiondaMailClient {
         return parseToolResult<T>(name, response.result as McpToolResult);
     }
 
+    private async attachmentFolderKey(folderUuid:string,requiresShared:boolean):Promise<Uint8Array|null> {
+        if(!requiresShared)return deriveFolderKey(this.masterKey!,folderUuid);
+        const folders=await this.serverTool<ListFoldersOutput>('list_folders');
+        const share=folders.shared_folders?.incoming.find(s=>s.folder_uuid===folderUuid);
+        if(!share)return null;
+        return decryptSharedFolderKey(String(share.encrypted_folder_key),String(share.x25519_ephemeral),String(share.mlkem_ciphertext),String(share.key_nonce),this.privateKeys!);
+    }
+
     private async decryptRecord(email: EncryptedEmail): Promise<DecryptedEmail> {
         if (this.proxy) return this.proxy.decryptEmailRecord(email);
-        return decryptEmail(email, this.masterKey!, this.privateKeys!);
+        let mailKey:Uint8Array|undefined;
+        const raw=email as unknown as Record<string,unknown>;
+        if(typeof raw.rewrapped_key==='string'&&typeof raw.key_nonce==='string'&&typeof raw.folder_uuid==='string') {
+            const folderKey=await this.attachmentFolderKey(raw.folder_uuid,true);
+            if(!folderKey)throw new Error('Shared folder key missing');
+            mailKey=await decryptAesGcm(fromBase64(raw.rewrapped_key),folderKey,fromBase64(raw.key_nonce));
+        }
+        return decryptEmail(email, this.masterKey!, this.privateKeys!,mailKey,(uuid,shared)=>this.attachmentFolderKey(uuid,shared));
     }
 
     private ensureDecryptionReady(): void {

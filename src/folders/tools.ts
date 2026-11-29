@@ -1,3 +1,5 @@
+import { hybridEncapsulate } from '../crypto/hybrid-kem.js';
+import { wrapSharedAttachmentKey } from '../crypto/shared-attachment-keys.js';
 /** Local zero-knowledge folder tools. Wire payloads are retained unchanged for retries. */
 import { randomUUID, createHash, webcrypto } from 'node:crypto';
 import { encryptPhpAesGcm, decryptPhpAesGcm } from '../crypto/aes-gcm.js';
@@ -44,6 +46,7 @@ interface Pending {
     args: Obj;
     parts?: string;
     result?: Obj;
+    copyReady?: boolean;
 }
 export class FolderTools {
     private pending = new Map<string, Pending>();
@@ -122,6 +125,10 @@ export class FolderTools {
                 const rows = leseWiederherstellbar(r).ordner;
                 return { ...r, ordner: await Promise.all(rows.map(o => oeffneWiederherstellbar(o, t, this.source().legacyName))), mails: await this.mailList(r.mails,true) };
             }
+            if(name==='get_send_status'&&r.befehl==='vault_folder_copy'&&r.status==='fest'&&obj(r.ergebnis).success===true) {
+                const saved=this.pending.get(String(args.sendekennung))??await this.deps.outbox?.load(String(args.sendekennung));
+                if(!saved||obj(saved).copyReady!==true)return {...r,success:false,error_code:225,nacharbeit_erforderlich:true,message:'Server copy finished; recipient access is not confirmed. Resume copy_folder_to_own with this sendekennung.'};
+            }
             if(name==='list_deleted_items'){const list=obj(r.mail_liste);return {...await this.decryptList(r),mail_liste:{...list,emails:await this.mailList(list.emails,false)}};}
             return this.decryptList(r);
         }
@@ -141,8 +148,9 @@ export class FolderTools {
         if (cached) {
             if ((cached.employee??null)!==(employee.employee_uuid??null) || cached.name!==name || (Object.keys(args).some(key=>!['sendekennung','employee_uuid','aufsichts_begruendung'].includes(key)) && cached.hash !== hash))
                 return { success: false, error_code: 224, msg: 'SENDEKENNUNG_KONFLIKT', sendekennung: id };
-            if (cached.result)
+            if (cached.result && (name!=='copy_folder_to_own'||cached.copyReady===true))
                 return cached.result;
+            if(name==='copy_folder_to_own')cached.result=undefined;
             return this.send(cached, id, employee);
         }
         // A caller supplied retry after process restart: consult the durable server ledger first.
@@ -155,6 +163,10 @@ export class FolderTools {
                 if(st.befehl!==SERVER_COMMAND[name] || Object.keys(args).some(key=>!['sendekennung','employee_uuid','aufsichts_begruendung'].includes(key))
                     || (action[name]&&result.aktion!==undefined&&result.aktion!==action[name]))
                     return {success:false,error_code:224,sendekennung:id,message:'Cannot verify this request against the original after restart; query get_send_status, or resume the original tool using only sendekennung'};
+                if(st.status==='fest'&&name==='copy_folder_to_own'){
+                    try{await this.resumeCopy(obj(st.ergebnis),employee);const recovered:Pending={hash,name,employee:typeof employee.employee_uuid==='string'?employee.employee_uuid:null,args:{sendekennung:id},copyReady:true,result:{...obj(st.ergebnis),sendekennung:id}};this.pending.set(id,recovered);await this.deps.outbox?.save(id,recovered);}
+                    catch(error){return {success:false,error_code:11,status:'ungewiss',nacharbeit_erforderlich:true,sendekennung:id,message:'Server copy finished; recipient access is incomplete',cause:error instanceof Error?error.message:'Unknown failure'};}
+                }
                 if(st.status==='fest'&&name==='share_folder'){
                     try {await this.resumeMailKeys(obj(st.ergebnis),employee);}
                     catch(error){return {success:false,error_code:11,status:'ungewiss',sendekennung:id,message:'Share saved; existing mail keys still need to be transferred',cause:error instanceof Error?error.message:'Unknown failure'};}
@@ -316,7 +328,9 @@ export class FolderTools {
                 }
             }
             await this.deps.outbox?.save(logicalId,pending);
-            if (pending.parts !== undefined) {
+            let completedCopy:Obj|undefined;
+            if(pending.name==='copy_folder_to_own'){const status=await this.deps.call('get_send_status',{...employee,sendekennung:id});this.requireSuccess(status);if(status.bekannt===true){if(status.status!=='fest')return {...status,success:false,error_code:225,sendekennung:id};completedCopy=obj(status.ergebnis);}}
+            if (pending.parts !== undefined && !completedCopy) {
                 const bytes = Buffer.from(pending.parts);
                 const total = Math.ceil(bytes.length / 1048576);
                 for (let i = 0; i < total; i++) {
@@ -325,13 +339,17 @@ export class FolderTools {
                     this.requireSuccess(r);
                 }
             }
-            let r = await this.deps.call(pending.name, pending.args);
+            let r = completedCopy ?? await this.deps.call(pending.name, pending.args);
             if(r.error_code===208&&pending.name==='update_folder'){
                 const latest=await this.deps.call('get_folder_definition',{...employee,folder_uuid:pending.args.folder_uuid});
                 if(latest.success===true){const opened=await this.decryptList(latest);const rows=opened.ordner as Obj[];if(rows.length===1)r={...r,aktuell:{def_version:rows[0].def_version,definition:rows[0].definition,name:rows[0].name}};}
             }
             if (r.success === true && pending.name === 'share_folder')
                 await this.rewrapSharedMails(pending.args, employee);
+            if(r.success===true&&pending.name==='copy_folder_to_own') {
+                if(typeof r.kopie_uuid!=='string') {await this.deps.outbox?.save(logicalId,pending);return {...r,success:false,error_code:225,sendekennung:id,message:'Copy accepted; wait for fixed server status and resume this tool'};}
+                await this.resumeCopy(r,employee);pending.copyReady=true;
+            }
             const result = { ...r, sendekennung: id, ...(logicalId !== id ? { vorbereitungs_sendekennung: logicalId } : {}) };
             if (r.success === true || (typeof r.error_code === 'number' && ![11, 208, 225].includes(r.error_code)))
                 {pending.result = result;if(r.success===true){pending.parts=undefined;pending.args={sendekennung:id};}}
@@ -341,7 +359,7 @@ export class FolderTools {
         catch (error) {
             if (error instanceof FolderServerError)
                 return { ...error.result, sendekennung: id };
-            return { success: false, error_code: 11, status: 'ungewiss', sendekennung: id, message: 'Folder operation did not finish; retry with the same sendekennung', cause: error instanceof Error ? error.message : 'Unknown failure', ...(logicalId !== id ? { vorbereitungs_sendekennung: logicalId } : {}) };
+            return { success: false, error_code: 11, status: 'ungewiss', sendekennung: id, ...(pending.name==='copy_folder_to_own'?{nacharbeit_erforderlich:true}:{}), message: 'Folder operation did not finish; retry with the same sendekennung', cause: error instanceof Error ? error.message : 'Unknown failure', ...(logicalId !== id ? { vorbereitungs_sendekennung: logicalId } : {}) };
         }
     }
     private async mailIndex(folder: string, employee: Obj): Promise<string[]> {
@@ -354,6 +372,15 @@ export class FolderTools {
         const followup=obj(result.mail_schluessel);
         if(!Array.isArray(followup.ordner)||typeof followup.person!=='string')throw new Error('Invalid share continuation');
         await this.rewrapSharedMails({person:followup.person,kapseln:followup.ordner.map(folder_uuid=>({folder_uuid}))},employee);
+    }
+    private async resumeCopy(result:Obj,employee:Obj):Promise<void>{
+        if(result.success!==true)return;
+        if(!Array.isArray(result.zugriff))throw new Error('Copy recipient list unavailable');
+        if(result.zugriff.length===0)return;
+        const tree=await this.tree(employee),root=this.folder(tree,result.kopie_uuid),selected=new Set([root.uuid]);
+        for(let changed=true;changed;){changed=false;for(const f of tree.ordner){if(f.roh.parent_uuid&&selected.has(f.roh.parent_uuid)&&!selected.has(f.uuid)){selected.add(f.uuid);changed=true;}}}
+        if(selected.size!==result.ordner||tree.ordner.some(f=>selected.has(f.uuid)&&!f.roh.ich_bin_eigentuemer))throw new Error('Copied subtree changed before recipient setup');
+        for(const person of result.zugriff)await this.rewrapSharedMails({person:text(obj(person).name,'recipient'),kapseln:[...selected].map(folder_uuid=>({folder_uuid}))},employee);
     }
     private async rewrapSharedMails(args: Obj, employee: Obj): Promise<void> {
         const capsules=Array.isArray(args.kapseln)?args.kapseln:[];
@@ -369,9 +396,16 @@ export class FolderTools {
                     const contentKey=await this.deps.contentKey(email);
                     const nonce=webcrypto.getRandomValues(new Uint8Array(12));
                     const wrapped=await webcrypto.subtle.encrypt({name:'AES-GCM',iv:nonce},aes,contentKey);
-                    keys.push({email_uuid:uuid,rewrapped_key:toBase64(new Uint8Array(wrapped)),key_nonce:toBase64(nonce)});
+                    const attachmentKeys:Obj[]=[];
+                    for(const value of Array.isArray(email.attachments)?email.attachments:[]) {
+                        const attachment=obj(value);
+                        const key=await this.deps.contentKey(email,attachment);
+                        attachmentKeys.push(await wrapSharedAttachmentKey(key,folderKey,uuid,text(attachment.uuid,'attachment_uuid')));
+                    }
+                    keys.push({email_uuid:uuid,rewrapped_key:toBase64(new Uint8Array(wrapped)),key_nonce:toBase64(nonce),attachment_keys:attachmentKeys});
                 }
                 const result=await this.deps.call('store_folder_mail_keys',{...employee,folder_uuid:folder,recipient_username:args.person,keys});this.requireSuccess(result);
+                if(Number(result.stored??0)+Number(result.unchanged??0)!==keys.length||Number(result.invalid??0)!==0||Number(result.failed??0)!==0)throw new Error('Incomplete shared attachment key upload');
             }
         }
     }
@@ -400,7 +434,16 @@ export class FolderTools {
             const parent = uuid === source.uuid ? null : map.get(f.roh.parent_uuid ?? '') ?? null;
             const kd = kDef(key.k, circle.kreis_uuid, key.version);
             const indexCircle=uuid===source.uuid?parentCircle:circle,indexKey=uuid===source.uuid?parentKey:key;
-            rows.push({ t: 'ordner', quelle_uuid: uuid, neue_uuid: fresh, neue_parent_uuid: parent, legacy_encrypted_name: await this.writers().altVerschluesseln(content.name), definition: { name_ct: await nameVerschluesseln(kd, content.name, fresh, circle.kreis_uuid, key.version, 1), felder_ct: content.felder ? await felderVerschluesseln(kd, content.felder, fresh, circle.kreis_uuid, key.version, 1) : null, kreis_uuid: circle.kreis_uuid, kreis_schluessel_version: key.version }, name_index: { wert: toBase64(blindIndex(kIdx(indexKey.k,indexCircle.kreis_uuid,indexKey.version), parent ?? target?.uuid ?? null, content.name)), kreis_uuid:indexCircle.kreis_uuid, kreis_schluessel_version:indexKey.version } });
+            const capsules:Obj[]=[];
+            const folderKey=await deriveFolderKey(this.master(),fresh);
+            for(const person of preview.zugriff as Obj[]){
+                const name=text(person.name,'recipient'),pk=await this.recipient(name);
+                const kem=await hybridEncapsulate(fromBase64(pk.x25519_public_key),fromBase64(pk.mlkem_public_key));
+                const nonce=webcrypto.getRandomValues(new Uint8Array(12)),displayNonce=webcrypto.getRandomValues(new Uint8Array(12));
+                const aes=await webcrypto.subtle.importKey('raw',kem.sharedSecret,'AES-GCM',false,['encrypt']);
+                capsules.push({empfaenger:name,encrypted_folder_key:toBase64(new Uint8Array(await webcrypto.subtle.encrypt({name:'AES-GCM',iv:nonce},aes,folderKey))),x25519_ephemeral:toBase64(kem.x25519Ciphertext),mlkem_ciphertext:toBase64(kem.mlKemCiphertext),key_nonce:toBase64(nonce),encrypted_display_name:toBase64(new Uint8Array(await webcrypto.subtle.encrypt({name:'AES-GCM',iv:displayNonce},aes,new TextEncoder().encode(content.name)))),display_name_nonce:toBase64(displayNonce)});
+            }
+            rows.push({ t: 'ordner', kapseln:capsules, quelle_uuid: uuid, neue_uuid: fresh, neue_parent_uuid: parent, legacy_encrypted_name: await this.writers().altVerschluesseln(content.name), definition: { name_ct: await nameVerschluesseln(kd, content.name, fresh, circle.kreis_uuid, key.version, 1), felder_ct: content.felder ? await felderVerschluesseln(kd, content.felder, fresh, circle.kreis_uuid, key.version, 1) : null, kreis_uuid: circle.kreis_uuid, kreis_schluessel_version: key.version }, name_index: { wert: toBase64(blindIndex(kIdx(indexKey.k,indexCircle.kreis_uuid,indexKey.version), parent ?? target?.uuid ?? null, content.name)), kreis_uuid:indexCircle.kreis_uuid, kreis_schluessel_version:indexKey.version } });
         }
         for (const row of rows.slice(1)) {
             const uuid = text(row.neue_uuid, 'neue_uuid'), sourceFolder = this.folder(tree, row.quelle_uuid);

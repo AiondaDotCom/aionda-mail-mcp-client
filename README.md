@@ -263,7 +263,7 @@ proxy: same key bootstrap, same session recovery, same local encryption and
 shared-folder handling. (Before 0.18.0 the typed methods returned `undefined`
 against the real server, and the package could not be imported from plain
 Node ESM. Both are fixed.) The legacy form – `vaultKey` as hex master key
-plus `vaultPrivateKeys` – still works, without shared folders.
+plus `vaultPrivateKeys` – still works; encrypted shared mail and attachment reads resolve incoming folder envelopes locally.
 
 ### Using as a library in a server integration
 
@@ -586,3 +586,30 @@ uploaded. Retry `share_folder` with the same send identifier after an interrupte
 upload, including after restarting the client. The saved server result names
 the original recipient and folders. `get_send_status` is read-only and reports
 the server operation; it does not perform that remaining local key upload.
+
+
+### Independent attachment keys and copy completion
+
+A shared attachment can have a different content key from its mail. Current
+servers return `attachment_key_material` on both mail metadata and downloads.
+The client authenticates each envelope with AES-GCM AAD
+`aionda_shared_attachment_key_v1|<email_uuid>|<attachment_uuid>` before using it.
+Invalid envelopes fail; a legacy mail-key envelope is accepted only with the
+server's explicit `uses_email_key` proof. Sharing uploads every attachment key
+alongside the unchanged mail envelope, never a vault master key.
+
+Copy packages contain recipient folder-key capsules for every newly created
+folder. The server job finishing does not by itself complete recipient access.
+`get_send_status` remains read-only: a finished copy with unconfirmed local
+followup returns `nacharbeit_erforderlich: true`, `success: false`, and code 225.
+Resume `copy_folder_to_own` with only its original `sendekennung` to transfer
+mail and attachment keys for every copied folder and recipient. The durable
+outbox retains the original ciphertext through interrupted uploads and process
+restarts; only a complete acknowledgement clears those payloads. Do not report
+the copy as fully usable while this followup remains pending.
+
+The isolated live probe in `tools/shared-attachment/run.py` exercises the real
+MCP transport, separate mail/attachment KEM keys, shared copy, an interrupted
+followup and restart, actual downloads, revocation and final deletion. It needs
+a disposable PHP test container and matching HTTP endpoint; it never uses
+production accounts.

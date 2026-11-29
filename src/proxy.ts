@@ -1,3 +1,5 @@
+import { sharedAttachmentKey, type SharedAttachmentFields } from './crypto/shared-attachment-keys.js';
+import { deriveFolderKey } from './crypto/key-derivation.js';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {OrdnerBauFehler} from './folders/ordner-schreiben.js';
@@ -166,12 +168,15 @@ export class McpDecryptingProxy {
             decryptEmail:async(email):Promise<Record<string,unknown>>=>this.tryDecryptEmailSummary(email as unknown as EncryptedEmail),
             contentKey:async(mail,attachment):Promise<Uint8Array>=>{
                 if(!this.masterKey||!this.privateKeys)throw new Error('Vault locked');
+                if(attachment?.requires_folder_key===true)return sharedAttachmentKey({...attachment,email_uuid:String(mail.uuid)} as unknown as SharedAttachmentFields,(uuid,shared)=>this.attachmentFolderKey(uuid,shared));
                 const shared=await this.getSharedFolderEphemeralKey(mail);
                 if(!attachment || !attachment.wrapped_ephemeral_key || attachment.wrapped_ephemeral_key===mail.wrapped_ephemeral_key){
                     if(shared)return shared;
                 }
                 const wrapped=String((attachment??mail).wrapped_ephemeral_key??mail.wrapped_ephemeral_key??'');
-                return (await resolveContentKey(wrapped,String(mail.uuid),this.masterKey,this.privateKeys)).key;
+                const resolved=await resolveContentKey(wrapped,String(mail.uuid),this.masterKey,this.privateKeys);
+                if(resolved.source==='master')throw new Error('Master-key encrypted content cannot be shared safely');
+                return resolved.key;
             },
         });
     }
@@ -348,7 +353,7 @@ export class McpDecryptingProxy {
             throw new Error('Vault is locked: call bootstrap() first');
         }
         const ephKey = await this.getSharedFolderEphemeralKey(email as unknown as Record<string, unknown>);
-        return decryptEmail(email, this.masterKey, this.privateKeys, ephKey ?? undefined);
+        return decryptEmail(email, this.masterKey, this.privateKeys, ephKey ?? undefined, (uuid,shared) => this.attachmentFolderKey(uuid,shared));
     }
 
     /**
@@ -888,7 +893,7 @@ export class McpDecryptingProxy {
         try {
             // For shared folder emails, decrypt ephemeral key via folder key
             const ephKey = await this.getSharedFolderEphemeralKey(email as unknown as Record<string, unknown>);
-            const decrypted = await decryptEmail(email, this.masterKey, this.privateKeys, ephKey ?? undefined);
+            const decrypted = await decryptEmail(email, this.masterKey, this.privateKeys, ephKey ?? undefined, (uuid,shared) => this.attachmentFolderKey(uuid,shared));
             return {
                 uuid: decrypted.uuid,
                 subject: decrypted.subject,
@@ -930,7 +935,7 @@ export class McpDecryptingProxy {
         if (!this.masterKey || !this.privateKeys) return email as unknown as Record<string, unknown>;
         try {
             const ephKey = await this.getSharedFolderEphemeralKey(email as unknown as Record<string, unknown>);
-            const decrypted = await decryptEmail(email, this.masterKey, this.privateKeys, ephKey ?? undefined);
+            const decrypted = await decryptEmail(email, this.masterKey, this.privateKeys, ephKey ?? undefined, (uuid,shared) => this.attachmentFolderKey(uuid,shared));
             return {
                 uuid: decrypted.uuid,
                 subject: decrypted.subject,
@@ -1457,6 +1462,18 @@ export class McpDecryptingProxy {
      * For shared folder emails: decrypt the ephemeral key via folder key.
      * Returns null for non-shared emails (normal decryption path).
      */
+    private async attachmentFolderKey(folderUuid: string, requiresShared: boolean): Promise<Uint8Array|null> {
+        if (!this.privateKeys) return null;
+        if (!requiresShared) return this.masterKey ? deriveFolderKey(this.masterKey,folderUuid) : null;
+        if (!this.cachedIncomingShares.some(s=>s.folder_uuid===folderUuid)) {
+            const response=await this.forwardToServer({jsonrpc:'2.0',id:0,method:'tools/call',params:{name:'list_folders',arguments:{}}});
+            this.cacheSharedFolders(response);
+        }
+        const share=this.cachedIncomingShares.find(s=>s.folder_uuid===folderUuid);
+        if (!share) return null;
+        return decryptSharedFolderKey(String(share.encrypted_folder_key),String(share.x25519_ephemeral),String(share.mlkem_ciphertext),String(share.key_nonce),this.privateKeys);
+    }
+
     private async getSharedFolderEphemeralKey(email: Record<string, unknown>): Promise<Uint8Array | null> {
         const rewrappedKey = email.rewrapped_key as string;
         const keyNonce = email.key_nonce as string;
@@ -1466,29 +1483,9 @@ export class McpDecryptingProxy {
         const folderUuid = email.folder_uuid as string;
         if (!folderUuid) return null;
 
-        // Ensure shares are cached
-        if (this.cachedIncomingShares.length === 0) {
-            const foldersResp = await this.forwardToServer({
-                jsonrpc: '2.0', id: 0, method: 'tools/call',
-                params: { name: 'list_folders', arguments: {} },
-            });
-            this.cacheSharedFolders(foldersResp);
-        }
-
-        const share = this.cachedIncomingShares.find(
-            s => (s.folder_uuid as string) === folderUuid
-        );
-        if (!share) return null;
-
         try {
-            // Decrypt folder key
-            const folderKey = await decryptSharedFolderKey(
-                share.encrypted_folder_key as string,
-                share.x25519_ephemeral as string,
-                share.mlkem_ciphertext as string,
-                share.key_nonce as string,
-                this.privateKeys
-            );
+            const folderKey=await this.attachmentFolderKey(folderUuid,true);
+            if(!folderKey)return null;
 
             // Decrypt ephemeral key with folder key
             const folderAesKey = await webcrypto.subtle.importKey(
@@ -1530,7 +1527,7 @@ export class McpDecryptingProxy {
         if (!this.masterKey || !this.privateKeys) {
             throw new Error('Vault is locked: call bootstrap() first');
         }
-        return decryptAttachmentRecord(att, this.masterKey, this.privateKeys, (u) => this.sharedFolderKeyForEmail(u));
+        return decryptAttachmentRecord(att, this.masterKey, this.privateKeys, (u) => this.sharedFolderKeyForEmail(u), (uuid,shared) => this.attachmentFolderKey(uuid,shared));
     }
 
     /**

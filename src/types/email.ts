@@ -1,3 +1,4 @@
+import type { SharedAttachmentFields } from '../crypto/shared-attachment-keys.js';
 /**
  * Email Types — Encrypted and Decrypted
  */
@@ -29,7 +30,7 @@ export interface EncryptedEmail {
     migration_status?: string;
 }
 
-export interface EncryptedAttachment {
+export interface EncryptedAttachment extends SharedAttachmentFields {
     uuid: string;
     encrypted_filename: string;
     encrypted_mimetype: string;
