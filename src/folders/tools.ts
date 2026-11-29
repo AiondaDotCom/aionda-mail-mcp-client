@@ -47,6 +47,11 @@ interface Pending {
     parts?: string;
     result?: Obj;
     copyReady?: boolean;
+    /** #422e044b: ciphertext recipient plan survives structural commit and process restart. */
+    logicalId?: string;
+    moveCapsules?: Obj[];
+    moveResult?: Obj;
+    moveReady?: boolean;
 }
 export class FolderTools {
     private pending = new Map<string, Pending>();
@@ -107,13 +112,17 @@ export class FolderTools {
     async execute(name: string, args: Obj): Promise<Obj> {
         if(!this.deps.outbox||!FOLDER_WRITE_TOOLS.includes(name))return this.executeUnlocked(name,args);
         const id=typeof args.sendekennung==='string'?args.sendekennung:randomUUID();
-        return this.deps.outbox.locked(id,()=>this.executeUnlocked(name,{...args,sendekennung:id}));
+        const saved=name==='move_folder'?await this.deps.outbox.load(id):null;
+        const lockId=saved&&typeof obj(saved).logicalId==='string'?text(obj(saved).logicalId,'logicalId'):id;
+        return this.deps.outbox.locked(lockId,()=>this.executeUnlocked(name,{...args,sendekennung:id}));
     }
     private async executeUnlocked(name: string, args: Obj): Promise<Obj> {
         this.master();
         const employee: Obj = typeof args.employee_uuid === 'string' ? { employee_uuid: args.employee_uuid } : {};
         if (FOLDER_READ_TOOLS.includes(name) && name !== 'preview_restore_folder' && name !== 'preview_move_folder') {
-            const r = await this.deps.call(name, args);
+            const savedMove = name==='get_send_status' ? this.pending.get(String(args.sendekennung)) ?? await this.deps.outbox?.load(String(args.sendekennung)) : null;
+            const move = savedMove && obj(savedMove).name==='move_folder' ? obj(savedMove) : null;
+            const r = await this.deps.call(name, move ? {...args,sendekennung:obj(move.args).sendekennung} : args);
             if (r.success === false)
                 return r;
             if (name === 'get_folder_scope_guidance') {
@@ -129,6 +138,8 @@ export class FolderTools {
                 const saved=this.pending.get(String(args.sendekennung))??await this.deps.outbox?.load(String(args.sendekennung));
                 if(!saved||obj(saved).copyReady!==true)return {...r,success:false,error_code:225,nacharbeit_erforderlich:true,message:'Server copy finished; recipient access is not confirmed. Resume copy_folder_to_own with this sendekennung.'};
             }
+            if(name==='get_send_status'&&r.befehl==='vault_folder_move'&&r.status==='fest'&&obj(r.ergebnis).success===true&&move?.moveReady!==true)
+                return {...r,success:false,error_code:225,nacharbeit_erforderlich:true,message:'Move committed; resume move_folder with the original sendekennung to finish recipient access.'};
             if(name==='list_deleted_items'){const list=obj(r.mail_liste);return {...await this.decryptList(r),mail_liste:{...list,emails:await this.mailList(list.emails,false)}};}
             return this.decryptList(r);
         }
@@ -148,7 +159,7 @@ export class FolderTools {
         if (cached) {
             if ((cached.employee??null)!==(employee.employee_uuid??null) || cached.name!==name || (Object.keys(args).some(key=>!['sendekennung','employee_uuid','aufsichts_begruendung'].includes(key)) && cached.hash !== hash))
                 return { success: false, error_code: 224, msg: 'SENDEKENNUNG_KONFLIKT', sendekennung: id };
-            if (cached.result && (name!=='copy_folder_to_own'||cached.copyReady===true))
+            if (cached.result && (name!=='copy_folder_to_own'||cached.copyReady===true) && (name!=='move_folder'||cached.moveReady===true))
                 return cached.result;
             if(name==='copy_folder_to_own')cached.result=undefined;
             return this.send(cached, id, employee);
@@ -163,6 +174,8 @@ export class FolderTools {
                 if(st.befehl!==SERVER_COMMAND[name] || Object.keys(args).some(key=>!['sendekennung','employee_uuid','aufsichts_begruendung'].includes(key))
                     || (action[name]&&result.aktion!==undefined&&result.aktion!==action[name]))
                     return {success:false,error_code:224,sendekennung:id,message:'Cannot verify this request against the original after restart; query get_send_status, or resume the original tool using only sendekennung'};
+                if(st.status==='fest'&&name==='move_folder'&&result.success===true)
+                    return {...result,success:false,error_code:225,nacharbeit_erforderlich:true,sendekennung:id,message:'Move follow-up is unavailable locally; restore the original folder outbox before resuming.'};
                 if(st.status==='fest'&&name==='copy_folder_to_own'){
                     try{await this.resumeCopy(obj(st.ergebnis),employee);const recovered:Pending={hash,name,employee:typeof employee.employee_uuid==='string'?employee.employee_uuid:null,args:{sendekennung:id},copyReady:true,result:{...obj(st.ergebnis),sendekennung:id}};this.pending.set(id,recovered);await this.deps.outbox?.save(id,recovered);}
                     catch(error){return {success:false,error_code:11,status:'ungewiss',nacharbeit_erforderlich:true,sendekennung:id,message:'Server copy finished; recipient access is incomplete',cause:error instanceof Error?error.message:'Unknown failure'};}
@@ -177,6 +190,7 @@ export class FolderTools {
         let tree = await this.tree(employee);
         let wire: Obj = { ...employee, sendekennung: id };
         let parts: string | undefined;
+        let moveCapsules: Obj[] | undefined;
         const plainFields = ['name', ...FELDNAMEN, 'bewusst_leer'];
         if (name === 'create_folder') {
             wire = { ...wire, ...(await baueAnlage(tree, { name: text(args.name, 'name'), elternUuid: args.parent_uuid == null ? null : text(args.parent_uuid, 'parent_uuid'), felder: this.fields(args), color: args.color as string | undefined, sendekennung: id }, this.writers())).params };
@@ -214,6 +228,8 @@ export class FolderTools {
             if(preview.vorschau.length && args.vorschau_stand!==preview.vorschau_stand)
                 return {success:false,error_code:'FOLDER_CONFIRMATION_REQUIRED',message:'Confirm the listed permission changes before moving',vorschau:preview.vorschau,vorschau_stand:preview.vorschau_stand,sendekennung:id};
             wire.vorschau_stand=preview.vorschau_stand;
+            moveCapsules=await this.moveCapsules(tree,preview.vorschau);
+            wire.paket={kapseln:moveCapsules};
         }
         else if (name === 'delete_folder') {
             const preview = await this.deps.call('preview_delete_folder', { ...employee, folder_uuid: args.folder_uuid });
@@ -279,7 +295,7 @@ export class FolderTools {
         for (const p of plainFields)
             if (p in wire)
                 throw new Error(`Refusing plaintext ${p}`);
-        const pending: Pending = { hash, name, args: wire, parts, employee:typeof employee.employee_uuid==='string'?employee.employee_uuid:null };
+        const pending: Pending = { hash, name, args: wire, parts, logicalId:id, moveCapsules, employee:typeof employee.employee_uuid==='string'?employee.employee_uuid:null };
         this.pending.set(id, pending);
         let result = await this.send(pending, id, employee);
         // A changed payload is a NEW send identifier. Keep the initial identifier mapped to this logical operation.
@@ -290,7 +306,7 @@ export class FolderTools {
             const newId = randomUUID();
             const renamed = typeof args.neuer_name === 'string' ? args.neuer_name : null;
             const packageData = await bauePaketAusPflicht(missing, { baum: tree, masterKey: async () => this.master(), inhalt: u => { const content = inhaltAusBaum(tree, u); return content && renamed && Array.isArray(args.auswahl) && args.auswahl.some(v => obj(v).art === 'ordner' && obj(v).uuid === u) ? { ...content, name: renamed } : content; }, elternNachher: u => this.parentAfter(tree, u, name, args), empfaengerSchluessel: n => this.recipient(n) });
-            pending.args = { ...pending.args, sendekennung: newId, paket: packageData };
+            pending.args = { ...pending.args, sendekennung: newId, paket: { ...packageData, ...(pending.moveCapsules ? {kapseln:pending.moveCapsules} : {}) } };
             pending.result = undefined;
             pending.parts = undefined;
             result = await this.send(pending, id, employee);
@@ -334,10 +350,18 @@ export class FolderTools {
                     pending.args = rest;
                 }
             }
-            await this.deps.outbox?.save(logicalId,pending);
+            await this.savePending(logicalId,pending);
             let completedCopy:Obj|undefined;
             if(pending.name==='copy_folder_to_own'){const status=await this.deps.call('get_send_status',{...employee,sendekennung:id});this.requireSuccess(status);if(status.bekannt===true){if(status.status!=='fest')return {...status,success:false,error_code:225,sendekennung:id};completedCopy=obj(status.ergebnis);}}
-            if (pending.parts !== undefined && !completedCopy) {
+            let completedMove=pending.moveResult;
+            if(pending.name==='move_folder'&&!completedMove){
+                const status=await this.deps.call('get_send_status',{...employee,sendekennung:id});this.requireSuccess(status);
+                if(status.bekannt===true){
+                    if(status.status!=='fest')return {success:false,error_code:225,sendekennung:logicalId,nacharbeit_erforderlich:true};
+                    completedMove=obj(status.ergebnis);
+                }
+            }
+            if (pending.parts !== undefined && !completedCopy && !completedMove) {
                 const bytes = Buffer.from(pending.parts);
                 const total = Math.ceil(bytes.length / 1048576);
                 for (let i = 0; i < total; i++) {
@@ -346,27 +370,71 @@ export class FolderTools {
                     this.requireSuccess(r);
                 }
             }
-            let r = completedCopy ?? await this.deps.call(pending.name, pending.args);
+            let r = completedMove ?? completedCopy ?? await this.deps.call(pending.name, pending.args);
             if(r.error_code===208&&pending.name==='update_folder'){
                 const latest=await this.deps.call('get_folder_definition',{...employee,folder_uuid:pending.args.folder_uuid});
                 if(latest.success===true){const opened=await this.decryptList(latest);const rows=opened.ordner as Obj[];if(rows.length===1)r={...r,aktuell:{def_version:rows[0].def_version,definition:rows[0].definition,name:rows[0].name}};}
             }
+            if(r.success===true&&pending.name==='move_folder') {
+                pending.moveResult=r;
+                await this.savePending(logicalId,pending);
+                await this.finishMove(pending,employee);
+                pending.moveReady=true;
+            }
             if (r.success === true && pending.name === 'share_folder')
                 await this.rewrapSharedMails(pending.args, employee);
             if(r.success===true&&pending.name==='copy_folder_to_own') {
-                if(typeof r.kopie_uuid!=='string') {await this.deps.outbox?.save(logicalId,pending);return {...r,success:false,error_code:225,sendekennung:id,message:'Copy accepted; wait for fixed server status and resume this tool'};}
+                if(typeof r.kopie_uuid!=='string') {await this.savePending(logicalId,pending);return {...r,success:false,error_code:225,sendekennung:id,message:'Copy accepted; wait for fixed server status and resume this tool'};}
                 await this.resumeCopy(r,employee);pending.copyReady=true;
             }
             const result = { ...r, sendekennung: id, ...(logicalId !== id ? { vorbereitungs_sendekennung: logicalId } : {}) };
             if (r.success === true || (typeof r.error_code === 'number' && ![11, 208, 225].includes(r.error_code)))
                 {pending.result = result;if(r.success===true){pending.parts=undefined;pending.args={sendekennung:id};}}
-            await this.deps.outbox?.save(logicalId,pending);
+            await this.savePending(logicalId,pending);
             return result;
         }
         catch (error) {
             if (error instanceof FolderServerError)
-                return { ...error.result, sendekennung: id };
-            return { success: false, error_code: 11, status: 'ungewiss', sendekennung: id, ...(pending.name==='copy_folder_to_own'?{nacharbeit_erforderlich:true}:{}), message: 'Folder operation did not finish; retry with the same sendekennung', cause: error instanceof Error ? error.message : 'Unknown failure', ...(logicalId !== id ? { vorbereitungs_sendekennung: logicalId } : {}) };
+                return { ...error.result, sendekennung: id, ...(pending.moveResult ? {nacharbeit_erforderlich:true} : {}) };
+            return { success: false, error_code: 11, status: 'ungewiss', sendekennung: id, ...(['copy_folder_to_own','move_folder'].includes(pending.name)?{nacharbeit_erforderlich:true}:{}), message: 'Folder operation did not finish; retry with the same sendekennung', cause: error instanceof Error ? error.message : 'Unknown failure', ...(logicalId !== id ? { vorbereitungs_sendekennung: logicalId } : {}) };
+        }
+    }
+    private async savePending(logicalId:string,pending:Pending):Promise<void>{
+        const original=pending.name==='move_folder'?pending.logicalId??logicalId:logicalId;
+        await this.deps.outbox?.save(original,pending);
+        const id=text(pending.args.sendekennung,'sendekennung');
+        if(pending.name==='move_folder'){
+            this.pending.set(original,pending);this.pending.set(id,pending);
+            if(id!==original)await this.deps.outbox?.save(id,pending);
+        }
+    }
+    private async moveCapsules(tree:Ordnerbaum,changes:unknown[]):Promise<Obj[]>{
+        const capsules:Obj[]=[],seen=new Set<string>();
+        for(const value of changes){
+            const change=obj(value);
+            if(change.nachher_stufe===null)continue;
+            if(!['readonly','schreiben','bearbeiten','vollzugriff'].includes(String(change.nachher_stufe)))throw new Error('Invalid move recipient level');
+            const folder=text(change.folder_uuid,'folder_uuid'),person=text(change.empfaenger,'recipient');
+            if(!person.trim())throw new Error('Invalid move recipient');
+            const f=this.folder(tree,folder),content=inhaltAusBaum(tree,folder);
+            if(!f.roh.ich_bin_eigentuemer||!content)throw new Error('Moved folder must be owned and readable');
+            const identity=folder+'|'+person;if(seen.has(identity))continue;seen.add(identity);
+            const [capsule]=await this.folderCapsules(folder,content.name,[person]);
+            capsules.push({...capsule,folder_uuid:folder});
+        }
+        return capsules;
+    }
+    private async finishMove(pending:Pending,employee:Obj):Promise<void>{
+        if(!Array.isArray(pending.moveCapsules))throw new Error('Move recipient plan unavailable');
+        if(Number(pending.moveResult?.kapseln_ausstehend??0)!==0)throw new Error('Moved folder keys are incomplete');
+        if(!pending.moveCapsules.length)return;
+        const response=await this.deps.call('list_folders',employee);this.requireSuccess(response);
+        const outgoing=obj(response.shared_folders).outgoing;
+        if(!Array.isArray(outgoing))throw new Error('Moved folder recipients unavailable');
+        for(const value of pending.moveCapsules){
+            const capsule=obj(value),folder=text(capsule.folder_uuid,'folder_uuid'),person=text(capsule.empfaenger,'recipient');
+            if(!outgoing.some(value=>{const row=obj(value);return row.folder_uuid===folder&&row.recipient_username===person;}))throw new Error('Moved folder recipient no longer available');
+            await this.rewrapSharedMails({person,kapseln:[{folder_uuid:folder}]},employee);
         }
     }
     private async mailIndex(folder: string, employee: Obj): Promise<string[]> {

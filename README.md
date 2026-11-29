@@ -580,6 +580,14 @@ Before moving a folder, `preview_move_folder` returns the actual recipients and
 permission levels that will change. Pass its `vorschau_stand` to `move_folder`
 after confirming those changes. Missing or stale confirmation returns
 `FOLDER_CONFIRMATION_REQUIRED` without moving the folder.
+The client includes encrypted folder-key capsules for every actual preview
+recipient, including descendants. After the structural move it uploads the
+mail and independent attachment keys for those recipients. An interrupted
+upload returns `nacharbeit_erforderlich: true`; `get_send_status` stays read-only.
+Resume `move_folder` using only the original `sendekennung`, including after a
+client restart. The encrypted outbox retains the recipient plan and committed
+result so resumption does not issue another move. A completed server move
+without its original local outbox cannot be reported as fully usable.
 
 A share can be committed while its existing message keys are still being
 uploaded. Retry `share_folder` with the same send identifier after an interrupted
