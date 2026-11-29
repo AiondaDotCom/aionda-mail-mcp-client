@@ -34,8 +34,10 @@ final class SharedAttachmentClientHttpFixtureTest extends TestCase {
       $p[0].='s';$p[]=$kind==='mail'?$mail:$att;
       $this->assertTrue($this->db->execute('UPDATE '.$table.' SET '.implode(',',$set).",field_layout='php_nonce_tag_ct' WHERE uuid=?",$p));
      }
-    }elseif($r['action']==='revoke'){$this->assertTrue($this->db->execute('UPDATE vault_shared_folders SET revoked_at=NOW() WHERE folder_uuid=?',['s',$this->o['W']]));}
-    elseif($r['action']==='purge'){$this->assertTrue($this->db->execute('UPDATE vault_emails SET is_deleted=2 WHERE uuid=?',['s',$mail]));}
+    }elseif($r['action']==='revoke'){$this->assertTrue($this->db->execute('UPDATE vault_shared_folders SET revoked_at=NOW() WHERE folder_uuid=?',['s',$r['folder']??$this->o['W']]));}
+    elseif($r['action']==='purge'){$this->assertTrue($this->db->execute('UPDATE vault_emails SET is_deleted=2 WHERE uuid=?',['s',$r['mail']??$mail]));}
+    elseif($r['action']==='snapshot'){$rows=[];foreach(['vault_shared_email_keys','vault_shared_attachment_keys'] as $t){$v=$this->db->preparedQuery('SELECT * FROM '.$t.' WHERE share_id IN (SELECT id FROM vault_shared_folders WHERE owner_account_id=?)',['i',$this->k['eig']]);while($z=$v->fetch_assoc())$rows[]=hash('sha256',serialize($z));}sort($rows);$this->publish('response',['hashes'=>$rows]);continue;}
+    elseif($r['action']==='children'){$rows=[];$v=$this->db->preparedQuery('SELECT uuid FROM vault_folders WHERE parent_uuid=?',['s',$r['folder']]);while($z=$v->fetch_assoc())$rows[]=$z['uuid'];$this->publish('response',['children'=>$rows]);continue;}
     else{$this->fail('Unknown fixture request');}
     $this->publish('response',['success'=>true,'mail'=>$mail,'attachment'=>$att]);
    }

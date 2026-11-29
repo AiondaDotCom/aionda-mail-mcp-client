@@ -805,7 +805,8 @@ export class McpDecryptingProxy {
 
         // Decrypt attachment and save to disk (get_attachment)
         if (toolName === 'get_attachment' && data.encrypted_content && data.uuid) {
-            data = await this.tryDecryptAttachment(data);
+            try {data = await this.tryDecryptAttachment(data);}
+            catch(error){return {isError:true,content:[{type:'text',text:JSON.stringify({success:false,error:true,error_code:'ATTACHMENT_DECRYPTION_FAILED',message:error instanceof Error?error.message:'Attachment decryption failed'})}]};}
             modified = true;
         }
 
@@ -1534,7 +1535,7 @@ export class McpDecryptingProxy {
      * Decrypt attachment fields (filename, content, mimetype) and save to disk (stdio-Betrieb).
      */
     private async tryDecryptAttachment(att: Record<string, unknown>): Promise<Record<string, unknown>> {
-        if (!this.masterKey || !this.privateKeys) return att;
+        if (!this.masterKey || !this.privateKeys) throw new Error('Vault is locked');
         try {
             const dec = await this.decryptAttachmentContent(att);
 
@@ -1562,7 +1563,7 @@ export class McpDecryptingProxy {
             };
         } catch (e) {
             process.stderr.write(`[proxy] Attachment decryption failed: ${(e as Error).message}\n`);
-            return att;
+            throw e;
         }
     }
 

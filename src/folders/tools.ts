@@ -180,6 +180,13 @@ export class FolderTools {
         const plainFields = ['name', ...FELDNAMEN, 'bewusst_leer'];
         if (name === 'create_folder') {
             wire = { ...wire, ...(await baueAnlage(tree, { name: text(args.name, 'name'), elternUuid: args.parent_uuid == null ? null : text(args.parent_uuid, 'parent_uuid'), felder: this.fields(args), color: args.color as string | undefined, sendekennung: id }, this.writers())).params };
+            if(typeof args.parent_uuid==='string'&&this.folder(tree,args.parent_uuid).roh.ich_bin_eigentuemer){
+                const shares=await this.deps.call('list_folders',employee);this.requireSuccess(shares);
+                const outgoing=obj(shares.shared_folders).outgoing;
+                if(!Array.isArray(outgoing))throw new Error('Inherited recipient list unavailable');
+                const recipients=[...new Set(outgoing.map(obj).filter(row=>row.folder_uuid===args.parent_uuid).map(row=>text(row.recipient_username,'recipient')))];
+                wire.kapseln=await this.folderCapsules(text(wire.folder_uuid,'folder_uuid'),text(args.name,'name'),recipients);
+            }
         }
         else if (name === 'update_folder') {
             const f = this.folder(tree, args.folder_uuid);
@@ -409,6 +416,16 @@ export class FolderTools {
             }
         }
     }
+    private async folderCapsules(folder:string,displayName:string,recipients:string[]):Promise<Obj[]>{
+        const capsules:Obj[]=[],folderKey=await deriveFolderKey(this.master(),folder);
+        for(const name of recipients){
+            const pk=await this.recipient(name),kem=await hybridEncapsulate(fromBase64(pk.x25519_public_key),fromBase64(pk.mlkem_public_key));
+            const nonce=webcrypto.getRandomValues(new Uint8Array(12)),displayNonce=webcrypto.getRandomValues(new Uint8Array(12));
+            const aes=await webcrypto.subtle.importKey('raw',kem.sharedSecret,'AES-GCM',false,['encrypt']);
+            capsules.push({empfaenger:name,encrypted_folder_key:toBase64(new Uint8Array(await webcrypto.subtle.encrypt({name:'AES-GCM',iv:nonce},aes,folderKey))),x25519_ephemeral:toBase64(kem.x25519Ciphertext),mlkem_ciphertext:toBase64(kem.mlKemCiphertext),key_nonce:toBase64(nonce),encrypted_display_name:toBase64(new Uint8Array(await webcrypto.subtle.encrypt({name:'AES-GCM',iv:displayNonce},aes,new TextEncoder().encode(displayName)))),display_name_nonce:toBase64(displayNonce)});
+        }
+        return capsules;
+    }
     private async copyPayload(tree: Ordnerbaum, args: Obj, employee: Obj, preview:Obj): Promise<string> {
         const source = this.folder(tree, args.quelle_folder_uuid);
         const target = args.ziel_parent_uuid == null ? null : this.folder(tree, args.ziel_parent_uuid);
@@ -434,15 +451,7 @@ export class FolderTools {
             const parent = uuid === source.uuid ? null : map.get(f.roh.parent_uuid ?? '') ?? null;
             const kd = kDef(key.k, circle.kreis_uuid, key.version);
             const indexCircle=uuid===source.uuid?parentCircle:circle,indexKey=uuid===source.uuid?parentKey:key;
-            const capsules:Obj[]=[];
-            const folderKey=await deriveFolderKey(this.master(),fresh);
-            for(const person of preview.zugriff as Obj[]){
-                const name=text(person.name,'recipient'),pk=await this.recipient(name);
-                const kem=await hybridEncapsulate(fromBase64(pk.x25519_public_key),fromBase64(pk.mlkem_public_key));
-                const nonce=webcrypto.getRandomValues(new Uint8Array(12)),displayNonce=webcrypto.getRandomValues(new Uint8Array(12));
-                const aes=await webcrypto.subtle.importKey('raw',kem.sharedSecret,'AES-GCM',false,['encrypt']);
-                capsules.push({empfaenger:name,encrypted_folder_key:toBase64(new Uint8Array(await webcrypto.subtle.encrypt({name:'AES-GCM',iv:nonce},aes,folderKey))),x25519_ephemeral:toBase64(kem.x25519Ciphertext),mlkem_ciphertext:toBase64(kem.mlKemCiphertext),key_nonce:toBase64(nonce),encrypted_display_name:toBase64(new Uint8Array(await webcrypto.subtle.encrypt({name:'AES-GCM',iv:displayNonce},aes,new TextEncoder().encode(content.name)))),display_name_nonce:toBase64(displayNonce)});
-            }
+            const capsules=await this.folderCapsules(fresh,content.name,(preview.zugriff as Obj[]).map(person=>text(person.name,'recipient')));
             rows.push({ t: 'ordner', kapseln:capsules, quelle_uuid: uuid, neue_uuid: fresh, neue_parent_uuid: parent, legacy_encrypted_name: await this.writers().altVerschluesseln(content.name), definition: { name_ct: await nameVerschluesseln(kd, content.name, fresh, circle.kreis_uuid, key.version, 1), felder_ct: content.felder ? await felderVerschluesseln(kd, content.felder, fresh, circle.kreis_uuid, key.version, 1) : null, kreis_uuid: circle.kreis_uuid, kreis_schluessel_version: key.version }, name_index: { wert: toBase64(blindIndex(kIdx(indexKey.k,indexCircle.kreis_uuid,indexKey.version), parent ?? target?.uuid ?? null, content.name)), kreis_uuid:indexCircle.kreis_uuid, kreis_schluessel_version:indexKey.version } });
         }
         for (const row of rows.slice(1)) {

@@ -595,11 +595,14 @@ servers return `attachment_key_material` on both mail metadata and downloads.
 The client authenticates each envelope with AES-GCM AAD
 `aionda_shared_attachment_key_v1|<email_uuid>|<attachment_uuid>` before using it.
 Invalid envelopes fail; a legacy mail-key envelope is accepted only with the
-server's explicit `uses_email_key` proof. Sharing uploads every attachment key
+server's explicit `uses_email_key` proof. Failed `get_attachment` decryption returns
+`isError: true` with `ATTACHMENT_DECRYPTION_FAILED`; ciphertext is never presented
+as a successful download. Sharing uploads every attachment key
 alongside the unchanged mail envelope, never a vault master key.
 
-Copy packages contain recipient folder-key capsules for every newly created
-folder. The server job finishing does not by itself complete recipient access.
+Creating a child below an already shared owned folder includes capsules for
+the actual inherited recipients before the create request is sent. Copy packages
+also contain recipient folder-key capsules for every newly created folder. The server job finishing does not by itself complete recipient access.
 `get_send_status` remains read-only: a finished copy with unconfirmed local
 followup returns `nacharbeit_erforderlich: true`, `success: false`, and code 225.
 Resume `copy_folder_to_own` with only its original `sendekennung` to transfer
