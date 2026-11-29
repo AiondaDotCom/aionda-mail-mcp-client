@@ -238,7 +238,7 @@ claude mcp add aionda-mail \
 
 Then ask your agent something like *"What came in today that needs an answer?"*
 
-**Requirements:** Node.js ≥ 18 (≥ 22 for real-time events without a polyfill).
+**Requirements:** Node.js ≥ 24 (Unicode 16 normalization is required for folder blind indexes).
 
 ### Using it as a library
 
@@ -389,6 +389,62 @@ unchanged.
 | 🔎 Search | `search_emails` | Runs **in the proxy**, so the server never sees your search terms |
 | 📄 Export | `export_email_pdf` | Renders the decrypted mail to PDF locally (headless Chrome) |
 
+### Folder definitions and lifecycle
+
+The proxy supports folder definitions (`beschreibung`, `hier`, `nicht_hier`,
+`rolle`, `bewusst_leer`), folder moves, deletion and undo, recovery, subtree
+copies, and circle-based sharing. Names and definition fields are encrypted
+locally, with the same Unicode normalization, blind indexes and authenticated
+ciphertext format as the web and native apps. A locked vault refuses writes.
+
+Use `get_folder_definition` to read the current `def_version`, then pass it as
+`erwartete_def_version` to `update_folder`. Omitted fields are preserved;
+`bewusst_leer` replaces the set of fields deliberately left empty. A color-only
+change also checks the version but does not increment it.
+
+Every folder mutation returns a `sendekennung` (UUIDv4). You can supply one
+before the first attempt, or reuse the returned identifier and unchanged
+arguments after a connection failure. Before uploading, the proxy atomically
+persists the exact ciphertext and request hash in a private local outbox
+(`$XDG_STATE_HOME/aionda-mail-mcp/folder-outbox`, or
+`~/.local/state/aionda-mail-mcp/folder-outbox`). Each MCP connection has its own
+hashed namespace. Directories use mode 0700 and files 0600; plaintext definitions
+and master keys are never stored there. Restarting the proxy resumes the original
+parts, including after a partial upload. Different arguments, tools, or effective
+employee accounts under the same identifier return code 224. A per-operation
+process lock prevents concurrent writers.
+
+If the local record is unavailable but the server knows the identifier, query
+`get_send_status`. An explicit continuation using only `sendekennung` (and the
+original `employee_uuid`, if any) is accepted only for the stored tool; new
+arguments cannot be verified and are rejected with 224. `get_send_status` reads the durable server
+record, including after a client restart. A copy initially returns code 225;
+poll its identifier until `status` is `fest`, then inspect `ergebnis` and the
+explicit skipped-item counters. Large payloads are uploaded as checksummed
+chunks before the final operation.
+
+`delete_folder` returns an undo identifier; `preview_only: true` returns counts
+without deleting. `list_deleted_items` includes a purge preview and `stand_token`.
+`preview_restore_folder` lists the recipients who would gain access. If that
+list is nonempty, `restore_folder` requires the returned `vorschau_stand` after
+explicit confirmation; a changed plan requires confirmation again.
+
+`purge_deleted` moves items into 14-day recoverable storage; `list_recoverable`
+and `restore_folder` provide the recovery path. `delete_email` with
+`permanent: true` also retains that recovery period.
+
+`share_folder`, `update_share_permissions` and `revoke_share` accept `folder_uuid`,
+`person` (login name), and a level where applicable: `readonly`, `schreiben`,
+`bearbeiten`, or `vollzugriff`. The proxy verifies recipient fingerprints,
+creates hybrid key envelopes locally, and rewraps existing message keys for a
+new share. Revoking a recipient rebuilds the required circle package. Historical
+owner envelopes allow deleted definitions to remain readable after rotation;
+they never replace the current key used for writes.
+
+These tools require an unrestricted folder/time scope on the MCP key. The
+server refuses unsupported limited-key operations with error code `200` before any mutation. Reading
+`list_folders` continues to respect folder limits.
+
 ### Copying from a shared folder after mailbox key rotation
 
 The proxy sends `target_x25519_public_key` and `target_mlkem_public_key`
@@ -500,3 +556,15 @@ pull requests are welcome in English or German.
 
 [Apache License 2.0](LICENSE). Copyright © 2025–2026 Aionda GmbH.
 "Aionda" and "Aionda Mail" are trademarks of Aionda GmbH; see [NOTICE](NOTICE).
+
+
+Before moving a folder, `preview_move_folder` returns the actual recipients and
+permission levels that will change. Pass its `vorschau_stand` to `move_folder`
+after confirming those changes. Missing or stale confirmation returns
+`FOLDER_CONFIRMATION_REQUIRED` without moving the folder.
+
+A share can be committed while its existing message keys are still being
+uploaded. Retry `share_folder` with the same send identifier after an interrupted
+upload, including after restarting the client. The saved server result names
+the original recipient and folders. `get_send_status` is read-only and reports
+the server operation; it does not perform that remaining local key upload.

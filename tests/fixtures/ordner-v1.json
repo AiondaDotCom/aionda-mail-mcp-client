@@ -1,0 +1,1037 @@
+{
+ "format": "aionda-ordner-testvektoren",
+ "version": 1,
+ "rezept": "docs/api/ordner-v2.md#kryptografie",
+ "erzeugt_mit": "tools/testvektoren/ordner_v1.mjs (node:crypto, @noble/curves 2.0.1, @noble/post-quantum 0.5.4)",
+ "geprueft_von": "tests/unit/Api/Services/Vault/Ordner/OrdnerTestvektorenTest.php",
+ "unicode_mindestens": "16.0",
+ "hinweise": [
+  "Normalisierung setzt Unicode 16.0 oder neuer voraus (Fälle \"Unicode 16: …\"). Eine ältere Laufzeit schaltet Anlegen und Umbenennen ab.",
+  "Alle Bytefolgen als Kleinbuchstaben-Hex. Texte stehen zusätzlich als UTF-8-Hex, weil unsichtbare Zeichen sonst verloren gehen.",
+  "Feste Nonces gibt es nur in dieser Datei. Ein Client erzeugt jede Nonce zufällig (12 Byte).",
+  "normalisiert_hex = null und fehler = NAME_LEER: Der Name ist leer; die App sendet nichts."
+ ],
+ "normalisierung": [
+  {
+   "beschreibung": "ASCII klein",
+   "eingabe": "personal",
+   "eingabe_hex": "706572736f6e616c",
+   "anzeige_hex": "706572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ASCII gemischt",
+   "eingabe": "Personal",
+   "eingabe_hex": "506572736f6e616c",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ASCII groß",
+   "eingabe": "PERSONAL",
+   "eingabe_hex": "504552534f4e414c",
+   "anzeige_hex": "504552534f4e414c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "innerer Leerraum bleibt",
+   "eingabe": "Beratung und Vermittlung",
+   "eingabe_hex": "4265726174756e6720756e64205665726d6974746c756e67",
+   "anzeige_hex": "4265726174756e6720756e64205665726d6974746c756e67",
+   "normalisiert_hex": "6265726174756e6720756e64207665726d6974746c756e67",
+   "fehler": null
+  },
+  {
+   "beschreibung": "doppelter innerer Leerraum bleibt",
+   "eingabe": "Beratung  und Vermittlung",
+   "eingabe_hex": "4265726174756e672020756e64205665726d6974746c756e67",
+   "anzeige_hex": "4265726174756e672020756e64205665726d6974746c756e67",
+   "normalisiert_hex": "6265726174756e672020756e64207665726d6974746c756e67",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Leerzeichen außen",
+   "eingabe": "  Personal  ",
+   "eingabe_hex": "2020506572736f6e616c2020",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Tab und Zeilenumbrüche außen",
+   "eingabe": "\t\r\nPersonal\n\r\t",
+   "eingabe_hex": "090d0a506572736f6e616c0a0d09",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "NEL außen (U+0085)",
+   "eingabe": "Personal",
+   "eingabe_hex": "c285506572736f6e616cc285",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "NBSP außen (U+00A0)",
+   "eingabe": " Personal ",
+   "eingabe_hex": "c2a0506572736f6e616cc2a0",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "NBSP innen wird Leerzeichen (NFKC)",
+   "eingabe": "Beratung und Vermittlung",
+   "eingabe_hex": "4265726174756e67c2a0756e64c2a05665726d6974746c756e67",
+   "anzeige_hex": "4265726174756e67c2a0756e64c2a05665726d6974746c756e67",
+   "normalisiert_hex": "6265726174756e6720756e64207665726d6974746c756e67",
+   "fehler": null
+  },
+  {
+   "beschreibung": "schmales NBSP innen (U+202F)",
+   "eingabe": "Beratung und Vermittlung",
+   "eingabe_hex": "4265726174756e67e280af756e64e280af5665726d6974746c756e67",
+   "anzeige_hex": "4265726174756e67e280af756e64e280af5665726d6974746c756e67",
+   "normalisiert_hex": "6265726174756e6720756e64207665726d6974746c756e67",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Ideographisches Leerzeichen außen (U+3000)",
+   "eingabe": "　Personal　",
+   "eingabe_hex": "e38080506572736f6e616ce38080",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Ideographisches Leerzeichen innen (U+3000)",
+   "eingabe": "Beratung　und　Vermittlung",
+   "eingabe_hex": "4265726174756e67e38080756e64e380805665726d6974746c756e67",
+   "anzeige_hex": "4265726174756e67e38080756e64e380805665726d6974746c756e67",
+   "normalisiert_hex": "6265726174756e6720756e64207665726d6974746c756e67",
+   "fehler": null
+  },
+  {
+   "beschreibung": "EN QUAD bis HAIR SPACE außen",
+   "eingabe": "   Personal ",
+   "eingabe_hex": "e28080e28085e2808a506572736f6e616ce28089",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "LINE/PARAGRAPH SEPARATOR außen",
+   "eingabe": " Personal ",
+   "eingabe_hex": "e280a8506572736f6e616ce280a9",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "OGHAM SPACE MARK außen (U+1680)",
+   "eingabe": " Personal",
+   "eingabe_hex": "e19a80506572736f6e616c",
+   "anzeige_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ZWSP außen bleibt (kein White_Space)",
+   "eingabe": "​Personal",
+   "eingabe_hex": "e2808b506572736f6e616c",
+   "anzeige_hex": "e2808b506572736f6e616c",
+   "normalisiert_hex": "e2808b706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "BOM außen bleibt (kein White_Space)",
+   "eingabe": "﻿Personal",
+   "eingabe_hex": "efbbbf506572736f6e616c",
+   "anzeige_hex": "efbbbf506572736f6e616c",
+   "normalisiert_hex": "efbbbf706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ß",
+   "eingabe": "Straße",
+   "eingabe_hex": "53747261c39f65",
+   "anzeige_hex": "53747261c39f65",
+   "normalisiert_hex": "73747261737365",
+   "fehler": null
+  },
+  {
+   "beschreibung": "SS",
+   "eingabe": "STRASSE",
+   "eingabe_hex": "53545241535345",
+   "anzeige_hex": "53545241535345",
+   "normalisiert_hex": "73747261737365",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ss",
+   "eingabe": "strasse",
+   "eingabe_hex": "73747261737365",
+   "anzeige_hex": "73747261737365",
+   "normalisiert_hex": "73747261737365",
+   "fehler": null
+  },
+  {
+   "beschreibung": "großes ẞ (U+1E9E)",
+   "eingabe": "STRAẞE",
+   "eingabe_hex": "53545241e1ba9e45",
+   "anzeige_hex": "53545241e1ba9e45",
+   "normalisiert_hex": "73747261737365",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ẞ allein",
+   "eingabe": "ẞ",
+   "eingabe_hex": "e1ba9e",
+   "anzeige_hex": "e1ba9e",
+   "normalisiert_hex": "7373",
+   "fehler": null
+  },
+  {
+   "beschreibung": "ß allein",
+   "eingabe": "ß",
+   "eingabe_hex": "c39f",
+   "anzeige_hex": "c39f",
+   "normalisiert_hex": "7373",
+   "fehler": null
+  },
+  {
+   "beschreibung": "türkisches großes İ (U+0130)",
+   "eingabe": "İstanbul",
+   "eingabe_hex": "c4b07374616e62756c",
+   "anzeige_hex": "c4b07374616e62756c",
+   "normalisiert_hex": "69cc877374616e62756c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "i mit kombinierendem Punkt (U+0307)",
+   "eingabe": "i̇stanbul",
+   "eingabe_hex": "69cc877374616e62756c",
+   "anzeige_hex": "69cc877374616e62756c",
+   "normalisiert_hex": "69cc877374616e62756c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "türkisches kleines ı (U+0131)",
+   "eingabe": "ıstanbul",
+   "eingabe_hex": "c4b17374616e62756c",
+   "anzeige_hex": "c4b17374616e62756c",
+   "normalisiert_hex": "697374616e62756c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "lateinisches I",
+   "eingabe": "Istanbul",
+   "eingabe_hex": "497374616e62756c",
+   "anzeige_hex": "497374616e62756c",
+   "normalisiert_hex": "697374616e62756c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "lateinisches i",
+   "eingabe": "istanbul",
+   "eingabe_hex": "697374616e62756c",
+   "anzeige_hex": "697374616e62756c",
+   "normalisiert_hex": "697374616e62756c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Griechisch groß",
+   "eingabe": "ΟΔΟΣ",
+   "eingabe_hex": "ce9fce94ce9fcea3",
+   "anzeige_hex": "ce9fce94ce9fcea3",
+   "normalisiert_hex": "cebfceb4cebfcf83",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Griechisch mit Schluss-Sigma",
+   "eingabe": "οδος",
+   "eingabe_hex": "cebfceb4cebfcf82",
+   "anzeige_hex": "cebfceb4cebfcf82",
+   "normalisiert_hex": "cebfceb4cebfcf83",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Griechisch mit innerem Sigma",
+   "eingabe": "οδοσ",
+   "eingabe_hex": "cebfceb4cebfcf83",
+   "anzeige_hex": "cebfceb4cebfcf83",
+   "normalisiert_hex": "cebfceb4cebfcf83",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Griechisch gemischt",
+   "eingabe": "Οδός",
+   "eingabe_hex": "ce9fceb4cf8ccf82",
+   "anzeige_hex": "ce9fceb4cf8ccf82",
+   "normalisiert_hex": "cebfceb4cf8ccf83",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Ligatur ﬁ (U+FB01)",
+   "eingabe": "ﬁnanzen",
+   "eingabe_hex": "efac816e616e7a656e",
+   "anzeige_hex": "efac816e616e7a656e",
+   "normalisiert_hex": "66696e616e7a656e",
+   "fehler": null
+  },
+  {
+   "beschreibung": "fi ausgeschrieben",
+   "eingabe": "finanzen",
+   "eingabe_hex": "66696e616e7a656e",
+   "anzeige_hex": "66696e616e7a656e",
+   "normalisiert_hex": "66696e616e7a656e",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Ligatur ﬀ (U+FB00)",
+   "eingabe": "Aufwandsﬀ",
+   "eingabe_hex": "41756677616e6473efac80",
+   "anzeige_hex": "41756677616e6473efac80",
+   "normalisiert_hex": "61756677616e64736666",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Ligatur ĳ (U+0133)",
+   "eingabe": "ĳsselmeer",
+   "eingabe_hex": "c4b37373656c6d656572",
+   "anzeige_hex": "c4b37373656c6d656572",
+   "normalisiert_hex": "696a7373656c6d656572",
+   "fehler": null
+  },
+  {
+   "beschreibung": "DŽ-Digraph (U+01C4)",
+   "eingabe": "ǄEMAL",
+   "eingabe_hex": "c784454d414c",
+   "anzeige_hex": "c784454d414c",
+   "normalisiert_hex": "64c5be656d616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "é vorkomponiert (U+00E9)",
+   "eingabe": "Café",
+   "eingabe_hex": "436166c3a9",
+   "anzeige_hex": "436166c3a9",
+   "normalisiert_hex": "636166c3a9",
+   "fehler": null
+  },
+  {
+   "beschreibung": "e + kombinierender Akut (U+0301)",
+   "eingabe": "Café",
+   "eingabe_hex": "43616665cc81",
+   "anzeige_hex": "436166c3a9",
+   "normalisiert_hex": "636166c3a9",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Å als Angström-Zeichen (U+212B)",
+   "eingabe": "Århus",
+   "eingabe_hex": "e284ab72687573",
+   "anzeige_hex": "c38572687573",
+   "normalisiert_hex": "c3a572687573",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Å vorkomponiert (U+00C5)",
+   "eingabe": "Århus",
+   "eingabe_hex": "c38572687573",
+   "anzeige_hex": "c38572687573",
+   "normalisiert_hex": "c3a572687573",
+   "fehler": null
+  },
+  {
+   "beschreibung": "A + kombinierender Ring (U+030A)",
+   "eingabe": "Århus",
+   "eingabe_hex": "41cc8a72687573",
+   "anzeige_hex": "c38572687573",
+   "normalisiert_hex": "c3a572687573",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Kelvin-Zeichen (U+212A)",
+   "eingabe": "Kelvin",
+   "eingabe_hex": "e284aa656c76696e",
+   "anzeige_hex": "4b656c76696e",
+   "normalisiert_hex": "6b656c76696e",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Vollbreite Lateinisch",
+   "eingabe": "ＰＥＲＳＯＮＡＬ",
+   "eingabe_hex": "efbcb0efbca5efbcb2efbcb3efbcafefbcaeefbca1efbcac",
+   "anzeige_hex": "efbcb0efbca5efbcb2efbcb3efbcafefbcaeefbca1efbcac",
+   "normalisiert_hex": "706572736f6e616c",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Vollbreite Ziffern",
+   "eingabe": "Ｑ４ ２０２６",
+   "eingabe_hex": "efbcb1efbc9420efbc92efbc90efbc92efbc96",
+   "anzeige_hex": "efbcb1efbc9420efbc92efbc90efbc92efbc96",
+   "normalisiert_hex": "71342032303236",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Halbbreite Katakana",
+   "eingabe": "ｶﾀｶﾅ",
+   "eingabe_hex": "efbdb6efbe80efbdb6efbe85",
+   "anzeige_hex": "efbdb6efbe80efbdb6efbe85",
+   "normalisiert_hex": "e382abe382bfe382abe3838a",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Katakana",
+   "eingabe": "カタカナ",
+   "eingabe_hex": "e382abe382bfe382abe3838a",
+   "anzeige_hex": "e382abe382bfe382abe3838a",
+   "normalisiert_hex": "e382abe382bfe382abe3838a",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Hangul-Silben",
+   "eingabe": "인사",
+   "eingabe_hex": "ec9db8ec82ac",
+   "anzeige_hex": "ec9db8ec82ac",
+   "normalisiert_hex": "ec9db8ec82ac",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Hangul-Jamo zerlegt",
+   "eingabe": "인사",
+   "eingabe_hex": "e1848be185b5e186abe18489e185a1",
+   "anzeige_hex": "ec9db8ec82ac",
+   "normalisiert_hex": "ec9db8ec82ac",
+   "fehler": null
+  },
+  {
+   "beschreibung": "römische Zahl Ⅻ (U+216B)",
+   "eingabe": "Akte Ⅻ",
+   "eingabe_hex": "416b746520e285ab",
+   "anzeige_hex": "416b746520e285ab",
+   "normalisiert_hex": "616b746520786969",
+   "fehler": null
+  },
+  {
+   "beschreibung": "römisch XII ausgeschrieben",
+   "eingabe": "Akte XII",
+   "eingabe_hex": "416b746520584949",
+   "anzeige_hex": "416b746520584949",
+   "normalisiert_hex": "616b746520786969",
+   "fehler": null
+  },
+  {
+   "beschreibung": "hochgestellte Zwei",
+   "eingabe": "m²",
+   "eingabe_hex": "6dc2b2",
+   "anzeige_hex": "6dc2b2",
+   "normalisiert_hex": "6d32",
+   "fehler": null
+  },
+  {
+   "beschreibung": "m2",
+   "eingabe": "m2",
+   "eingabe_hex": "6d32",
+   "anzeige_hex": "6d32",
+   "normalisiert_hex": "6d32",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Emoji",
+   "eingabe": "Projekte 🚀",
+   "eingabe_hex": "50726f6a656b746520f09f9a80",
+   "anzeige_hex": "50726f6a656b746520f09f9a80",
+   "normalisiert_hex": "70726f6a656b746520f09f9a80",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Emoji mit Hautton",
+   "eingabe": "Team 👍🏽",
+   "eingabe_hex": "5465616d20f09f918df09f8fbd",
+   "anzeige_hex": "5465616d20f09f918df09f8fbd",
+   "normalisiert_hex": "7465616d20f09f918df09f8fbd",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Emoji-ZWJ-Folge",
+   "eingabe": "Familie 👨‍👩‍👧",
+   "eingabe_hex": "46616d696c696520f09f91a8e2808df09f91a9e2808df09f91a7",
+   "anzeige_hex": "46616d696c696520f09f91a8e2808df09f91a9e2808df09f91a7",
+   "normalisiert_hex": "66616d696c696520f09f91a8e2808df09f91a9e2808df09f91a7",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Emoji mit Variantenwahl",
+   "eingabe": "Wichtig ❤️",
+   "eingabe_hex": "5769636874696720e29da4efb88f",
+   "anzeige_hex": "5769636874696720e29da4efb88f",
+   "normalisiert_hex": "7769636874696720e29da4efb88f",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Kyrillisch",
+   "eingabe": "Персонал",
+   "eingabe_hex": "d09fd0b5d180d181d0bed0bdd0b0d0bb",
+   "anzeige_hex": "d09fd0b5d180d181d0bed0bdd0b0d0bb",
+   "normalisiert_hex": "d0bfd0b5d180d181d0bed0bdd0b0d0bb",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Kyrillisch groß",
+   "eingabe": "ПЕРСОНАЛ",
+   "eingabe_hex": "d09fd095d0a0d0a1d09ed09dd090d09b",
+   "anzeige_hex": "d09fd095d0a0d0a1d09ed09dd090d09b",
+   "normalisiert_hex": "d0bfd0b5d180d181d0bed0bdd0b0d0bb",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Armenisch mit Ligatur և (U+0587)",
+   "eingabe": "Երևան",
+   "eingabe_hex": "d4b5d680d687d5a1d5b6",
+   "anzeige_hex": "d4b5d680d687d5a1d5b6",
+   "normalisiert_hex": "d5a5d680d5a5d682d5a1d5b6",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Cherokee klein (U+AB70)",
+   "eingabe": "ꭰꭱ",
+   "eingabe_hex": "eaadb0eaadb1",
+   "anzeige_hex": "eaadb0eaadb1",
+   "normalisiert_hex": "eaadb0eaadb1",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Cherokee groß (U+13A0)",
+   "eingabe": "ᎠᎡ",
+   "eingabe_hex": "e18ea0e18ea1",
+   "anzeige_hex": "e18ea0e18ea1",
+   "normalisiert_hex": "eaadb0eaadb1",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Zeilenumbruch innen bleibt",
+   "eingabe": "Personal\nAlt",
+   "eingabe_hex": "506572736f6e616c0a416c74",
+   "anzeige_hex": "506572736f6e616c0a416c74",
+   "normalisiert_hex": "706572736f6e616c0a616c74",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Unicode 16: U+A7CB groß (Rams Horn)",
+   "eingabe": "Akte Ɤ",
+   "eingabe_hex": "416b746520ea9f8b",
+   "anzeige_hex": "416b746520ea9f8b",
+   "normalisiert_hex": "616b746520c9a4",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Unicode 16: U+0264 klein",
+   "eingabe": "Akte ɤ",
+   "eingabe_hex": "416b746520c9a4",
+   "anzeige_hex": "416b746520c9a4",
+   "normalisiert_hex": "616b746520c9a4",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Unicode 16: U+1C89 Kyrillisch TJE groß",
+   "eingabe": "Ᲊa",
+   "eingabe_hex": "e1b28961",
+   "anzeige_hex": "e1b28961",
+   "normalisiert_hex": "e1b28a61",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Unicode 16: U+10D50 Garay groß",
+   "eingabe": "𐵐b",
+   "eingabe_hex": "f090b59062",
+   "anzeige_hex": "f090b59062",
+   "normalisiert_hex": "f090b5b062",
+   "fehler": null
+  },
+  {
+   "beschreibung": "Ziffern und Satzzeichen",
+   "eingabe": "2026 – Q1/Q2 (Entwurf)",
+   "eingabe_hex": "3230323620e280932051312f51322028456e747775726629",
+   "anzeige_hex": "3230323620e280932051312f51322028456e747775726629",
+   "normalisiert_hex": "3230323620e280932071312f71322028656e747775726629",
+   "fehler": null
+  },
+  {
+   "beschreibung": "leer",
+   "eingabe": "",
+   "eingabe_hex": "",
+   "anzeige_hex": null,
+   "normalisiert_hex": null,
+   "fehler": "NAME_LEER"
+  },
+  {
+   "beschreibung": "nur Leerzeichen",
+   "eingabe": "   ",
+   "eingabe_hex": "202020",
+   "anzeige_hex": null,
+   "normalisiert_hex": null,
+   "fehler": "NAME_LEER"
+  },
+  {
+   "beschreibung": "nur Zeilenumbrüche und Tabs",
+   "eingabe": "\n\t\r\n",
+   "eingabe_hex": "0a090d0a",
+   "anzeige_hex": null,
+   "normalisiert_hex": null,
+   "fehler": "NAME_LEER"
+  },
+  {
+   "beschreibung": "nur NBSP und U+3000",
+   "eingabe": " 　",
+   "eingabe_hex": "c2a0e38080",
+   "anzeige_hex": null,
+   "normalisiert_hex": null,
+   "fehler": "NAME_LEER"
+  },
+  {
+   "beschreibung": "nur ZWSP ist NICHT leer",
+   "eingabe": "​",
+   "eingabe_hex": "e2808b",
+   "anzeige_hex": "e2808b",
+   "normalisiert_hex": "e2808b",
+   "fehler": null
+  }
+ ],
+ "paare": [
+  {
+   "a_hex": "506572736f6e616c",
+   "b_hex": "504552534f4e414c",
+   "gleich": true
+  },
+  {
+   "a_hex": "506572736f6e616c",
+   "b_hex": "2020506572736f6e616c0a",
+   "gleich": true
+  },
+  {
+   "a_hex": "53747261c39f65",
+   "b_hex": "53545241535345",
+   "gleich": true
+  },
+  {
+   "a_hex": "53747261c39f65",
+   "b_hex": "53545241e1ba9e45",
+   "gleich": true
+  },
+  {
+   "a_hex": "e1ba9e",
+   "b_hex": "c39f",
+   "gleich": true
+  },
+  {
+   "a_hex": "436166c3a9",
+   "b_hex": "43616665cc81",
+   "gleich": true
+  },
+  {
+   "a_hex": "e284ab72687573",
+   "b_hex": "c38572687573",
+   "gleich": true
+  },
+  {
+   "a_hex": "efac816e616e7a656e",
+   "b_hex": "66696e616e7a656e",
+   "gleich": true
+  },
+  {
+   "a_hex": "ce9fce94ce9fcea3",
+   "b_hex": "cebfceb4cebfcf82",
+   "gleich": true
+  },
+  {
+   "a_hex": "cebfceb4cebfcf82",
+   "b_hex": "cebfceb4cebfcf83",
+   "gleich": true
+  },
+  {
+   "a_hex": "efbcb0efbca5efbcb2efbcb3efbcafefbcaeefbca1efbcac",
+   "b_hex": "706572736f6e616c",
+   "gleich": true
+  },
+  {
+   "a_hex": "4265726174756e67c2a0756e64c2a05665726d6974746c756e67",
+   "b_hex": "4265726174756e6720756e64205665726d6974746c756e67",
+   "gleich": true
+  },
+  {
+   "a_hex": "c4b07374616e62756c",
+   "b_hex": "69cc877374616e62756c",
+   "gleich": true
+  },
+  {
+   "a_hex": "c4b17374616e62756c",
+   "b_hex": "697374616e62756c",
+   "gleich": true
+  },
+  {
+   "a_hex": "497374616e62756c",
+   "b_hex": "697374616e62756c",
+   "gleich": true
+  },
+  {
+   "a_hex": "416b746520e285ab",
+   "b_hex": "416b746520584949",
+   "gleich": true
+  },
+  {
+   "a_hex": "6dc2b2",
+   "b_hex": "6d32",
+   "gleich": true
+  },
+  {
+   "a_hex": "eaadb0eaadb1",
+   "b_hex": "e18ea0e18ea1",
+   "gleich": true
+  },
+  {
+   "a_hex": "4265726174756e672020756e64205665726d6974746c756e67",
+   "b_hex": "4265726174756e6720756e64205665726d6974746c756e67",
+   "gleich": false
+  },
+  {
+   "a_hex": "c4b07374616e62756c",
+   "b_hex": "697374616e62756c",
+   "gleich": false
+  },
+  {
+   "a_hex": "e2808b506572736f6e616c",
+   "b_hex": "506572736f6e616c",
+   "gleich": false
+  },
+  {
+   "a_hex": "efbbbf506572736f6e616c",
+   "b_hex": "506572736f6e616c",
+   "gleich": false
+  },
+  {
+   "a_hex": "506572736f6e616c0a416c74",
+   "b_hex": "506572736f6e616c20416c74",
+   "gleich": false
+  },
+  {
+   "a_hex": "5465616d20f09f918df09f8fbd",
+   "b_hex": "5465616d20f09f918d",
+   "gleich": false
+  },
+  {
+   "a_hex": "416b746520ea9f8b",
+   "b_hex": "416b746520c9a4",
+   "gleich": true
+  },
+  {
+   "a_hex": "e1b28961",
+   "b_hex": "e1b28a61",
+   "gleich": true
+  },
+  {
+   "a_hex": "f090b59062",
+   "b_hex": "f090b5b062",
+   "gleich": true
+  }
+ ],
+ "leer": [
+  {
+   "beschreibung": "leer",
+   "text_hex": "",
+   "leer": true
+  },
+  {
+   "beschreibung": "Leerzeichen",
+   "text_hex": "202020",
+   "leer": true
+  },
+  {
+   "beschreibung": "Tab, CR, LF",
+   "text_hex": "090d0a",
+   "leer": true
+  },
+  {
+   "beschreibung": "NBSP",
+   "text_hex": "c2a0",
+   "leer": true
+  },
+  {
+   "beschreibung": "U+3000",
+   "text_hex": "e38080",
+   "leer": true
+  },
+  {
+   "beschreibung": "NEL, LS, PS",
+   "text_hex": "c285e280a8e280a9",
+   "leer": true
+  },
+  {
+   "beschreibung": "ZWSP ist kein Leerraum",
+   "text_hex": "e2808b",
+   "leer": false
+  },
+  {
+   "beschreibung": "BOM ist kein Leerraum",
+   "text_hex": "efbbbf",
+   "leer": false
+  },
+  {
+   "beschreibung": "Punkt",
+   "text_hex": "2e",
+   "leer": false
+  },
+  {
+   "beschreibung": "Text mit Leerraum außen",
+   "text_hex": "2020612020",
+   "leer": false
+  }
+ ],
+ "hkdf": [
+  {
+   "art": "K_def",
+   "ikm_hex": "d2c467efbf04ee6006ace1cf6ff4d8e59f0b6db434ff5afa6169b864e58d407e",
+   "kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "okm_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b"
+  },
+  {
+   "art": "K_idx",
+   "ikm_hex": "d2c467efbf04ee6006ace1cf6ff4d8e59f0b6db434ff5afa6169b864e58d407e",
+   "kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "okm_hex": "8853e33ab3c0bd88d584fcd09b9e55702642614e288d4da2fc0dd85213b53c11"
+  },
+  {
+   "art": "K_def",
+   "ikm_hex": "2a5b52bfc00c3c7e83600f3f586fd9171f50093924a770ba4b1693ad53757a70",
+   "kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "okm_hex": "8e7e079719624305e76e6334fa0ce6e23a4bad7300495b071cb808ea131a867f"
+  },
+  {
+   "art": "K_idx",
+   "ikm_hex": "2a5b52bfc00c3c7e83600f3f586fd9171f50093924a770ba4b1693ad53757a70",
+   "kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "okm_hex": "cf52783dbe2157d1848b0590dd41fe997c811a5b0b69164b1fc9361961e8e8c2"
+  },
+  {
+   "art": "K_wrap_eig",
+   "ikm_hex": "5dbfc03ed81181b36dff2597fe6df7c092e5c6c4a6a3d96e452f4b6787e8ad7d",
+   "kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "okm_hex": "59fa3f32f98939078ef0ec916354a6b02e2529a0f1719ca2202c0e55f7a011c3"
+  },
+  {
+   "art": "K_wrap_mit",
+   "ikm_hex": "aac032c2d06952ba7c61bb17eee2d5d885f9c8d5109c7bb46026523d988b9ed8",
+   "kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "konto_kennung": "aionda.max3",
+   "okm_hex": "764043ab444ad185b90016386a3e470709c2cd0c6713afd551054f2cd298ffcc"
+  }
+ ],
+ "blind_index": [
+  {
+   "beschreibung": "oberste Ebene",
+   "eltern_kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "k_idx_hex": "8853e33ab3c0bd88d584fcd09b9e55702642614e288d4da2fc0dd85213b53c11",
+   "eltern_uuid": null,
+   "name_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "nachricht_hex": "61696f6e64612d6f72646e6572696e6465782d763100726f6f7400706572736f6e616c",
+   "index_hex": "abfdf45947cd4e17348ae71931678037f85135685ad6422edec1c58bb2f65c90"
+  },
+  {
+   "beschreibung": "oberste Ebene, gleicher Name anders geschrieben",
+   "eltern_kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "k_idx_hex": "8853e33ab3c0bd88d584fcd09b9e55702642614e288d4da2fc0dd85213b53c11",
+   "eltern_uuid": null,
+   "name_hex": "2020504552534f4e414c20",
+   "normalisiert_hex": "706572736f6e616c",
+   "nachricht_hex": "61696f6e64612d6f72646e6572696e6465782d763100726f6f7400706572736f6e616c",
+   "index_hex": "abfdf45947cd4e17348ae71931678037f85135685ad6422edec1c58bb2f65c90"
+  },
+  {
+   "beschreibung": "Unterordner, gleicher Name",
+   "eltern_kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "k_idx_hex": "8853e33ab3c0bd88d584fcd09b9e55702642614e288d4da2fc0dd85213b53c11",
+   "eltern_uuid": "0f1e2d3c-4b5a-4968-8776-655443322110",
+   "name_hex": "506572736f6e616c",
+   "normalisiert_hex": "706572736f6e616c",
+   "nachricht_hex": "61696f6e64612d6f72646e6572696e6465782d76310030663165326433632d346235612d343936382d383737362d36353534343333323231313000706572736f6e616c",
+   "index_hex": "bb697531fc8e1010fc1fdcb6a38934897fe461fff56e5a206bc27ff808832909"
+  },
+  {
+   "beschreibung": "Unterordner in Freigabekreis",
+   "eltern_kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "k_idx_hex": "cf52783dbe2157d1848b0590dd41fe997c811a5b0b69164b1fc9361961e8e8c2",
+   "eltern_uuid": "11112222-3333-4444-8555-666677778888",
+   "name_hex": "53747261c39f65",
+   "normalisiert_hex": "73747261737365",
+   "nachricht_hex": "61696f6e64612d6f72646e6572696e6465782d76310031313131323232322d333333332d343434342d383535352d3636363637373737383838380073747261737365",
+   "index_hex": "127f574751857c8e111b03af92fcb0d1a829742ab9aa064c66d0af0c70adaa1c"
+  },
+  {
+   "beschreibung": "Unterordner in Freigabekreis, ẞ",
+   "eltern_kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "k_idx_hex": "cf52783dbe2157d1848b0590dd41fe997c811a5b0b69164b1fc9361961e8e8c2",
+   "eltern_uuid": "11112222-3333-4444-8555-666677778888",
+   "name_hex": "53545241e1ba9e45",
+   "normalisiert_hex": "73747261737365",
+   "nachricht_hex": "61696f6e64612d6f72646e6572696e6465782d76310031313131323232322d333333332d343434342d383535352d3636363637373737383838380073747261737365",
+   "index_hex": "127f574751857c8e111b03af92fcb0d1a829742ab9aa064c66d0af0c70adaa1c"
+  },
+  {
+   "beschreibung": "Emoji",
+   "eltern_kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "k_idx_hex": "cf52783dbe2157d1848b0590dd41fe997c811a5b0b69164b1fc9361961e8e8c2",
+   "eltern_uuid": "11112222-3333-4444-8555-666677778888",
+   "name_hex": "5465616d20f09f918df09f8fbd",
+   "normalisiert_hex": "7465616d20f09f918df09f8fbd",
+   "nachricht_hex": "61696f6e64612d6f72646e6572696e6465782d76310031313131323232322d333333332d343434342d383535352d363636363737373738383838007465616d20f09f918df09f8fbd",
+   "index_hex": "2f888688505669f0ae31d8d9c2348d6e4f90e4cc9300eac3d7412aae0e5e5119"
+  }
+ ],
+ "umschlaege": [
+  {
+   "art": "eigentuemer",
+   "kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "master_key_hex": "5dbfc03ed81181b36dff2597fe6df7c092e5c6c4a6a3d96e452f4b6787e8ad7d",
+   "k_wrap_hex": "59fa3f32f98939078ef0ec916354a6b02e2529a0f1719ca2202c0e55f7a011c3",
+   "k_kreis_hex": "d2c467efbf04ee6006ace1cf6ff4d8e59f0b6db434ff5afa6169b864e58d407e",
+   "nonce_hex": "d33c828ea33c23d7bf769a06",
+   "aad_hex": "61696f6e64612d6b72656973756d7363686c61672d76310036623066356630652d366134332d346331652d396233652d30643166326133623463356400000001656967656e7475656d6572",
+   "umschlag_hex": "d33c828ea33c23d7bf769a062c63c8fada1dbd8d2b18dbf8abe859ababba552bc03ed095c53bbe20f03313837ac6951724b057a9d2fe8c89955ff32e"
+  }
+ ],
+ "kem": [
+  {
+   "beschreibung": "Mitglied aionda.max3 im Kreis der Freigabewurzel, Schlüsselversion 2",
+   "kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "konto_kennung": "aionda.max3",
+   "empfaenger": {
+    "x25519_sk_hex": "8ab85cabe6615552ffd6e935bf7cec0bd2cda785786391aeba9d1abb40cb85d6",
+    "x25519_pk_hex": "da197b8309d3a7bf3b5defe7bf4765ba245e9ed6a4f3d3c2eb01cc9b1ed6d818",
+    "mlkem_seed_hex": "9345f70107b0d34ec3dffc48b2516017698d3a4096d715fad3ba3cc3bbb831e06de0999905f710203cf1b8fe9ead79500040dfe36afa8bfc5da1f0dca014186d",
+    "mlkem_pk_hex": "37fb300630b3c10270f9db18e6b93098851376916db3bb593522c500cbb9f1a48633e3b50ecc6c62363906e950ac00bc69c666bcfbc6795abaeac215fcd65c95b8b1daf983cc4cb7de73a9e3a0c346d74558d03674981216f655637cb3da4c8910231480629d350c8fd4291a6b1b7e96e1326d842d5f844918f8261c959a4c20b6d0ea03a35a1a258cc45f69c5f330b8ea4b7ae2345e05737564abcda4758e6ea70cd1e5a7c6d89f2d527aec4922e9086f4bd2777cda8927174141e7af9eb5afd3431bf3ac9ef3b97446e967ea629a70d487fbf41a2640cc2a746e9b5848e58941f432427be98012162f374768ff85a5e465338eb6cb8fc47f47ea28fa378200703b58f32f39d23547814f858a521654c19bb62bf384cf92d90872d40d96d13e18e3cb96a83d0844649977ab9b02954b45b318877f8f1728ee330838f36195706878f799b7db9d75669a8a549be9831416920c430188013b6f9e886352d41f385b9488b4657d9333f7f0861995bebfe63c1700a201189299538ca7d08135876c77dc95e7520714c26b87d2a9af1c373d58141e3bcbc53706503736e21c530f623b0144200b2a5aa1c07f24376067f3449414b9a5962953896740f1292b5ba4cb1a351d706d69ab4c3c7c6168239751250dde9c9e3a9a45d6400c2d5b7b9900ab90149de1865f3b631fd519a448f64d957aad9f668456a8091a91722039177582af010a469eb914c5e56d38b13e991a6e0fa03078435c1a9774a8f61ac68b877174a496cb609d2b2d09a0cc8e60ba63e2ae6fd0b10265bd3dc8003ee3a48a081c0e391c96081ae42a23b0535daba3611850c359ec8133951d7ae49a5d6830c9c42795c76fd16a43a2d190f70b07fbb1a0364b528dc816ea78a4e0e0adc8e4a44f94bfd8516eeb695d78e5b18047a8d7bb58b0b4c575f78164b5c4c1913cb25c539e3b4e5f54a5f4626cad95b4e7a6aec5914f061a4c605ac001b2629df27ef726237a1483d76964f1cc62fd503bf829a6a830598935c74b59926093633e4cb5ab606bccf38649a203be45a8221ca41f896439498e5f279b321085db0027e1560bb15811027492ba942df2971b9a4a4e72e8606390a7e54017fa773aac6698504c229668a3e4e041dd4151956bb3781816f1934de39c9e6c779b97dacedb77c481d46d9d48b37b9c04adcbcbb62c3f6cf946924698d76412f6356e0df2479c502303f08faf972f7a23776fa42771452a87e938c4d88aa06cc514151fed3487712223b017cb94a0904be90a662468c804847cd935b8b4488c403670478391e264942b5d9404450b53830d97c7cfb1117c527de4265ae8033965d441d5f32132c8aee45c93a5712a78f995f21bccdc340b00f77b8a382001ab73728843480999aea56af45478300c48aad26870f691c3e442006281a6db5e90223cc9d32290142e27a005c81251f8e20d4eeb8abb969c0e83ba40c1bdaaac5a8c3c9f6afb86de51c2e8426d35e72608d01c6624418f1c62cbfb6cf5bc983b095049b1a783eaa31e39b879c67a33c5358ca94e0506cd071bc4620caba17c1db15062997270c06201281b229ef03cf880c64b019419d72b7cab4cb269715d994306a54ea0f8c68456ad130293eb0780f84074cf621926883b0704c996f24969394c30bc67bf793d3878484c34bfb7ba85fc15b5786a6b04206f2359b886a1a75699016d6309b4552c11b10b431994e4cbb2a9b30becd041473008f39bbabba9b2bda72cfdf7965a965bc06491766924fca3b975320d72b1c591433e7a9ba860da8bfed81dc43c8e8f1ab169981f4fc467b01343cf29ab23c43f988342cf717c4943226ea37d979a15307b1d1e4c6315337ac73270f8e406eea390e91b64f0cc335fd9440c32c1381a234d0972143b821e7b0e84a94e031cb47663287c1a72b47704c2068f83196c3b19807e816c5e66c2a207cd03e81583c6375e5b03ee2115018a98c0f05c816b1cfb0877df519aa26c89a1c871e1983928e9cccfc0188c9326798c17226657f8330505f5cf964a8ce85921456530f774b7c14a776a3cb066619d71f9b06af68c8a62b44cf4645c358485a9b9db9b45b4f424dd46b254a8215112152e4cb472883078857c62022c54807509aa587c1008cc9a987b0474b2127510416001eb8b40487b315b11aae8c05d7cec3ca38d55411482d4b45b58e1d78c2b39e619461a907985",
+    "schluessel_fp_hex": "f5e186bb77597ec4edcca51905533ff73d854a38f790e8e936c4b8a5cfbbf8cc"
+   },
+   "ephemer_x25519_sk_hex": "31a307675db98e87d2fc330fd4b93f97447dac204759ad99ed08c5cc6a0a49fd",
+   "x25519_ephemeral_hex": "7a4bf2520e87e0d323b6984311bd4b516f61007d59686382b6b3ff12a730bf56",
+   "mlkem_m_hex": "64ea47612e2df719016f7a8f3168a426a5ab44c79eeb11d4933250edac6fc3e5",
+   "mlkem_ciphertext_hex": "18bb097d2146232f0aa6beb9cc59ef677bcea9c7e753acb688810d5bb754465664e43911218d0927c22a1ed32ec59a9e94c7bac1c44573ce808c936edea876901b9e175a2063a966646ffa38da44e8eab03fcbcd46a58e46f5058979c5a91dfbaf6e2b2fe25323e73b6d2dac0a43b00ac1cc14d0313a399e9a0fcfb33cfdbd145e3b16c9b9fd3571d1dc94ab98f852cbe2fd8b05a1326c7a189fdc4f9cc83f74ce94755f30b446714a21f7b6ed8583e80ce85f23a443ec9dcd491b5ab16472c4876a4ba6fffda1773980dabfaef7c3d35698dcc5bc0b16d588a196ea5c2ec47950d6b5cbe5f9d5673d065b3984fc37f8a47b1b612011926be9a0f7dee47912cdfbbf4f6cdd59009de750eba8314a408db44f1c378703681d58d1bcf27ab1259eafb9f7ea487bb1238b13ad0cd5e6eed55da721a38892e12019f62bcbdc634dfa41a4495aa7a1d0fbd759e3c50671993eb640e272ef52449efac9225e4567c387383c4a84358cf93aea66d058682977b4525dfbbbb7682959a833bd83cb2a3835f79ecac37b837a6e6850a1f98b1ee44a2d6edab634e51368ec0f5f51e880d9fbee7952ab8d98f8314dd49670b80c0c5cfbefa4373f84f0566bba4a5afa4c77074c54c6e7363389871453d75940ccd7b14b220a25f8f7344b145cd694b03e5211aec738ac78ee69431c4b7ce26a2a323564099520445919a197edb426dcebc56340eadc550f44b4bd4ed6383c4fabac836863aa1f5f4e38e07bfab42a6141e9ecc9fd3ef76b86a8a11017bed871042bad9180698bdbd145e72ea227f6af274e8845288586306886244ec3f92882a62c3c444f08c64db7038ca60df09d3c455a8f817738535e95224de0edce32df66fb1001a9b73a586b36be2a942ed19d1165be906a4e039ea2f26fecda7827d0207ca75a06789e547cbaca5e71e3847c9b97c0b07dcfce31ac90f7f4fd8d39a250db0c4e90e2a98fb3db1c363f439e240cc27b7a51fcf07775ed4af860e267e95b33e1a2073119d08ab06483df27ba0bcf5a76629d51d61ffd51b72e2eee482289d93fa27aa4a6202cf5e0831c3d0a57b7bb77bd997401ab08b70bb58a36fe174f27f69b4b29afe69d247079a587c8f6f722d24cc5fd594815a0f6155729c74406622a87d33744dcd8bae0535d9c68706f24ee5d4ec6868f8e4291724b16511c033835443da92d7520aa5077f178312f7612f92d40b9dad2251d80c2ac9cc096359dba8ad7094c719774c06730a9b2f8a195b5713d4fa7dede7c0db1222c0db04d29c282c89c537d84acf25e11293258d3b50b883bf4faf0a95f56de224da4d3cb624e68c768bdd99c3d597003772afa9f227b21113cba0f44a076fe3768c9a2695a2db4a74153ad995d6f5546152c9201794ebc86ec3351aecf5357f91ff2e3510024a6958043f23c7a333ccba07cc7e91ff9dcf59c61065d620049a622be7626a44f0eec1e0e49cdcc7c00ac19202386d19cf876f7b6592411547e20b4799eb7febe457c0614e7ef1a24863a01673532543a2d4c2f5206d67c703c71b03193283dad3d936a00e1560f7c56144c610ce088bfc4eec09307a0e56f7bf89c639491fe76e1b3fffaf631447ddd5b3f6fedf7c6e2616ee96ca674c2993dc4ecebdf2d5e154930152145314206f9fe68d0ab6cc816c8f930f1d676a4766a48f8ee970345f6894da02f0825a48dd2d0ed53fca9a8067db7da16cb02efe8b05403d5f04a4f83793365a5a6fe7308c664575fb8fecaa14814863b5d5ba144f2535119133137f6c8fc4912937273040bd795f24d8349536a11bd349f7eb158af2c407016558cbe9d1fce9c794b220d6bd7c9cccee60fd1ba75540cb940f1ff54dc5baa6bd7baa70374531e1ea666f7c2068c419065f58ac838516b1c48f6427b026d209ca0a3c37c800d261ec8b8a71a729cee92cba6588fc8774840b906452e91b045d4502576b515faed090d89c49517d61cee806d7766a97e78f74b043af8b6def2c6ccc8c6c6453a2998e91d314620616880463d0ad3074e8b52031adcf2d42593d860a8475d30e7cb6e353b4459f3de4f6aff719a3aaa331311d1054b44ed2b872a758d60c9c8b1cb6b5fdd168306095ab03764d0386e4f43c39d55fcee5ccc38510d63bbdf1a909b33126d11ed8c919385adf9e85c0465dd458b6610a8226e6babc9a173c944216f4f01b7c1ce72ceefff1b4f54",
+   "x25519_shared_hex": "6753767f0754a57c1ba1792c914a33aab6703e586f95b98c5189994354385e45",
+   "mlkem_shared_hex": "9090b8d003ee90262e9834730d5ff449a84b7abef2b4b07cfdc549c3c357ce26",
+   "ss_hex": "c06b7eef728ac3a5971600e81796a4ac5f90ccfff40a98c7e1bb8dd049d1fcf0",
+   "k_wrap_hex": "0fc36b720f2767cae4210581b84b63dd6977b33fb8938aca53c2124e5b6c97f9",
+   "k_kreis_hex": "2a5b52bfc00c3c7e83600f3f586fd9171f50093924a770ba4b1693ad53757a70",
+   "nonce_hex": "0c9f65a92d1fe7ca9bfe738e",
+   "aad_hex": "61696f6e64612d6b72656973756d7363686c61672d76310061336338653264342d316635622d346136632d386437652d396630613162326333643465000000026d6974676c6965640061696f6e64612e6d617833",
+   "umschlag_hex": "0c9f65a92d1fe7ca9bfe738e677981111a743ed319be2e6459393a1ce3bdacd05da04b45ced02fb1854133c9856d7a5584b025354bbca33150b91d73"
+  }
+ ],
+ "definitionen": [
+  {
+   "teil": "name",
+   "folder_uuid": "0f1e2d3c-4b5a-4968-8776-655443322110",
+   "kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "def_version": 1,
+   "k_def_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b",
+   "klartext_hex": "506572736f6e616c",
+   "nonce_hex": "0ae8f61e5fa8ec42b9a04b73",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d7631006e616d650030663165326433632d346235612d343936382d383737362d36353534343333323231313036623066356630652d366134332d346331652d396233652d3064316632613362346335640000000100000001",
+   "blob_hex": "0ae8f61e5fa8ec42b9a04b73f16d6aaa341d365859198f964dd570828a062509c5158a42"
+  },
+  {
+   "teil": "felder",
+   "folder_uuid": "0f1e2d3c-4b5a-4968-8776-655443322110",
+   "kreis_uuid": "6b0f5f0e-6a43-4c1e-9b3e-0d1f2a3b4c5d",
+   "schluessel_version": 1,
+   "def_version": 1,
+   "k_def_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b",
+   "klartext_hex": "7b2266223a312c22626573636872656962756e67223a22456967656e65204265736368c3a466746967756e677376657268c3a46c746e6973736520756e642042657365747a756e6720656967656e6572205374656c6c656e2e222c2268696572223a2241726265697473766572747261672c2055726c6175622c20426577657262756e67206175662065696e652046657374616e7374656c6c756e67222c226e696368745f68696572223a22222c22726f6c6c65223a22506572736f6e616c76657277616c74756e67222c22626577757373745f6c656572223a5b226e696368745f68696572225d7d",
+   "nonce_hex": "77ac5312a9ecbe3ca09023a4",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d76310066656c6465720030663165326433632d346235612d343936382d383737362d36353534343333323231313036623066356630652d366134332d346331652d396233652d3064316632613362346335640000000100000001",
+   "blob_hex": "77ac5312a9ecbe3ca09023a4ffd6d43c33afdba3235a7a29acefcd47a7b37100ecc8084b66769ccd0baa45df04d3dfc52487d1bfb3ad145e88d4643e4dffb1b4fe98f972d48702a8882b5526e08c17ecadd09393946b2391f919f212dc3232dabed0866ce94a1285df8a6eb1a70bcdd4b444a3d60918cf4e465f5614eb948d3ed6ea7e89e1c248f32f9a374e11d295ceb048814635a6488db195bb8e684652edffdbfedb8717350430afa6002ce25e198e7f017898f07edb82cd64ce619375fc900f159b69039075e2aaaaacfe1222430ea4c7ea7b5a208b0c5b0736f96f38ca01dbf2d76e2608c0df89b8ce1e89abd8a979721359c430f1a7fcf2b0f115cf460fb48325cf"
+  },
+  {
+   "teil": "name",
+   "folder_uuid": "11112222-3333-4444-8555-666677778888",
+   "kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "def_version": 7,
+   "k_def_hex": "8e7e079719624305e76e6334fa0ce6e23a4bad7300495b071cb808ea131a867f",
+   "klartext_hex": "53747261c39f65",
+   "nonce_hex": "ca00b71ce26f42484bc7529d",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d7631006e616d650031313131323232322d333333332d343434342d383535352d36363636373737373838383861336338653264342d316635622d346136632d386437652d3966306131623263336434650000000200000007",
+   "blob_hex": "ca00b71ce26f42484bc7529d7c35bd7befdfb4a4d457895447d5dca0196ab4abcd46ba"
+  },
+  {
+   "teil": "felder",
+   "folder_uuid": "11112222-3333-4444-8555-666677778888",
+   "kreis_uuid": "a3c8e2d4-1f5b-4a6c-8d7e-9f0a1b2c3d4e",
+   "schluessel_version": 2,
+   "def_version": 7,
+   "k_def_hex": "8e7e079719624305e76e6334fa0ce6e23a4bad7300495b071cb808ea131a867f",
+   "klartext_hex": "7b2266223a312c22626573636872656962756e67223a22222c2268696572223a22222c226e696368745f68696572223a22222c22726f6c6c65223a22222c22626577757373745f6c656572223a5b5d7d",
+   "nonce_hex": "91b3331118d1416dfce987c7",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d76310066656c6465720031313131323232322d333333332d343434342d383535352d36363636373737373838383861336338653264342d316635622d346136632d386437652d3966306131623263336434650000000200000007",
+   "blob_hex": "91b3331118d1416dfce987c7ef0e48071453a7cd644df4783d294345d7871e202d55fc18ef5ad938adb542d572b26177f5a7784b9bdabca0575b5082847035899f6d0b2829f8e71a6c221a65d94caddc6595fb63e9ec87568920b31b71a56d0b738b0e557754631d2dea0ede"
+  }
+ ],
+ "negativ": [
+  {
+   "beschreibung": "falsche def_version in der AAD",
+   "schluessel_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b",
+   "blob_hex": "0ae8f61e5fa8ec42b9a04b73f16d6aaa341d365859198f964dd570828a062509c5158a42",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d7631006e616d650030663165326433632d346235612d343936382d383737362d36353534343333323231313036623066356630652d366134332d346331652d396233652d3064316632613362346335640000000100000002"
+  },
+  {
+   "beschreibung": "falscher Ordner in der AAD",
+   "schluessel_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b",
+   "blob_hex": "0ae8f61e5fa8ec42b9a04b73f16d6aaa341d365859198f964dd570828a062509c5158a42",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d7631006e616d650031313131323232322d333333332d343434342d383535352d36363636373737373838383836623066356630652d366134332d346331652d396233652d3064316632613362346335640000000100000001"
+  },
+  {
+   "beschreibung": "falscher Teil (felder statt name)",
+   "schluessel_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b",
+   "blob_hex": "0ae8f61e5fa8ec42b9a04b73f16d6aaa341d365859198f964dd570828a062509c5158a42",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d76310066656c6465720030663165326433632d346235612d343936382d383737362d36353534343333323231313036623066356630652d366134332d346331652d396233652d3064316632613362346335640000000100000001"
+  },
+  {
+   "beschreibung": "falsche Schlüsselversion in der AAD",
+   "schluessel_hex": "52dcb788676e09570c8d4004726e1292992ab220dd524f8ddc247e8310f3c12b",
+   "blob_hex": "0ae8f61e5fa8ec42b9a04b73f16d6aaa341d365859198f964dd570828a062509c5158a42",
+   "aad_hex": "61696f6e64612d6f72646e65726465662d7631006e616d650030663165326433632d346235612d343936382d383737362d36353534343333323231313036623066356630652d366134332d346331652d396233652d3064316632613362346335640000000200000001"
+  },
+  {
+   "beschreibung": "Eigentümer-Umschlag mit Mitglieds-AAD",
+   "schluessel_hex": "59fa3f32f98939078ef0ec916354a6b02e2529a0f1719ca2202c0e55f7a011c3",
+   "blob_hex": "d33c828ea33c23d7bf769a062c63c8fada1dbd8d2b18dbf8abe859ababba552bc03ed095c53bbe20f03313837ac6951724b057a9d2fe8c89955ff32e",
+   "aad_hex": "61696f6e64612d6b72656973756d7363686c61672d76310036623066356630652d366134332d346331652d396233652d306431663261336234633564000000016d6974676c6965640061696f6e64612e6d617833"
+  },
+  {
+   "beschreibung": "Mitglieds-Umschlag für anderes Konto",
+   "schluessel_hex": "0fc36b720f2767cae4210581b84b63dd6977b33fb8938aca53c2124e5b6c97f9",
+   "blob_hex": "0c9f65a92d1fe7ca9bfe738e677981111a743ed319be2e6459393a1ce3bdacd05da04b45ced02fb1854133c9856d7a5584b025354bbca33150b91d73",
+   "aad_hex": "61696f6e64612d6b72656973756d7363686c61672d76310061336338653264342d316635622d346136632d386437652d396630613162326333643465000000026d6974676c6965640061696f6e64612e7065746572"
+  }
+ ]
+}
