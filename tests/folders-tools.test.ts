@@ -150,7 +150,9 @@ describe('move recipient confirmation',()=>{
   const {nameVerschluesseln}=await import('../src/folders/ordner-krypto');
   const uuid=randomUUID(),parent=randomUUID();let version='a'.repeat(64);
   const preview=()=>({success:true,vorschau:[{folder_uuid:uuid,empfaenger:'reader',anzeigename:'Reader',vorher_stufe:'readonly',nachher_stufe:'vollzugriff'}],vorschau_stand:version});
-  const f=await fixture(async name=>name==='preview_move_folder'?preview():{success:true});
+  const {makeVault}=await import('./helpers/vault');
+  const recipient=await makeVault();
+  const f=await fixture(async name=>name==='preview_move_folder'?preview():name==='get_recipient_keys'?{success:true,x25519_public_key:toBase64(recipient.publicKeys.x25519),mlkem_public_key:toBase64(recipient.publicKeys.mlkem)}:name==='list_folders'?{success:true,shared_folders:{outgoing:[{folder_uuid:uuid,recipient_username:'reader'}]}}:name==='get_folder_mail_index'?{success:true,total:0,uuids:[]}:{success:true});
   (f.tree.ordner as Obj[]).push({uuid,parent_uuid:parent,kreis_uuid:f.circle,def_version:1,struct_version:3,zustand:'aktiv',ich_bin_eigentuemer:true,eigentuemer:{name:'owner',anzeigename:'Owner'},definition:{name_ct:await nameVerschluesseln(kDef(f.key,f.circle,1),'Quelle',uuid,f.circle,1,1),name_def_version:1,felder_def_version:1,felder_ct:null,kreis_uuid:f.circle,kreis_schluessel_version:1}});
   const args={folder_uuid:uuid,ziel_parent_uuid:null};
   expect(await f.tools.execute('preview_move_folder',args)).toEqual(preview());
