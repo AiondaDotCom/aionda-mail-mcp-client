@@ -43,14 +43,36 @@ const MARK = /\p{M}/u;
 /** Combining marks kept after one base character (more is "Zalgo" text, not language). */
 export const MARKS_PER_BASE_MAX = 4;
 
+const SPACE_SEPARATOR = /\p{Zs}/u;
+/**
+ * Blank glyphs that no Unicode property catches (all So, not Zs, not
+ * Default_Ignorable) but that render as empty space, so they could encode text
+ * like spaces do. Measured against Node's Unicode data: of the usual
+ * "invisible character" catalogue, only these three fall outside
+ * Cc/Cf/Co/Cs/Zl/Zp/Zs/Default_Ignorable (U+115F, U+1160, U+3164 and U+FFA0
+ * are Default_Ignorable and removed already). Named on purpose, so a reader
+ * can check each:
+ *   U+2800  BRAILLE PATTERN BLANK
+ *   U+1D159 MUSICAL SYMBOL NULL NOTEHEAD
+ *   U+FFFC  OBJECT REPLACEMENT CHARACTER (a placeholder without content)
+ * They are treated exactly like a space.
+ */
+const BLANK_GLYPHS: ReadonlySet<number> = new Set([0x2800, 0x1d159, 0xfffc]);
+
+/** Space, tab, every Zs separator and the blank glyphs: all become one plain space. */
+function isBlank(ch: string): boolean {
+    return ch === '\t' || SPACE_SEPARATOR.test(ch) || BLANK_GLYPHS.has(ch.codePointAt(0)!);
+}
+
 /** Presentation selector U+FE0E/FE0F: kept once, and only right after an emoji. */
 function isPresentationSelector(code: number): boolean {
     return code === 0xfe0e || code === 0xfe0f;
 }
 
 /**
- * Free text from other people: NFC, then every INVISIBLE code point removed
- * (tab and line feed stay). The only exception is one U+FE0E/FE0F directly
+ * Free text from other people: NFC, then every INVISIBLE code point removed;
+ * tab, every Zs separator and the blank glyphs become one space, line feeds
+ * stay (at most two in a row). The only exception is one U+FE0E/FE0F directly
  * after an Extended_Pictographic character (❤️). Combining marks are kept up
  * to MARKS_PER_BASE_MAX after one visible base character.
  */
@@ -59,8 +81,8 @@ function visibleText(text: string): string {
     let prev: 'start' | 'emoji' | 'base' | 'space' | 'mark' | 'selector' = 'start';
     let marks = 0;
     for (const ch of text.normalize('NFC')) {
-        if (ch === '\t' || ch === '\n') {
-            out += ch;
+        if (ch === '\n' || isBlank(ch)) {
+            out += ch === '\n' ? '\n' : ' ';
             prev = 'space';
             marks = 0;
             continue;
@@ -82,9 +104,11 @@ function visibleText(text: string): string {
         }
         out += ch;
         marks = 0;
-        prev = /\s/u.test(ch) ? 'space' : EMOJI_BASE.test(ch) ? 'emoji' : 'base';
+        prev = EMOJI_BASE.test(ch) ? 'emoji' : 'base';
     }
-    return out.normalize('NFC');
+    // Whitespace carries no text: one space between words, none at the ends of
+    // a line, at most one empty line in a row.
+    return out.normalize('NFC').replace(/ {2,}/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n');
 }
 
 /*

@@ -539,15 +539,23 @@ What it cannot protect against, and why:
   control, format, private-use, surrogate or line/paragraph-separator
   character or Default_Ignorable_Code_Point (zero-width, bidi, tags,
   variation selectors, Hangul fillers, …) is removed – chosen by Unicode
-  property, not by a list. Tab and line feed stay; a carriage return becomes a
-  line feed. One U+FE0E/U+FE0F is kept only directly after an emoji
-  (Extended_Pictographic), and at most four combining marks follow one
-  character. Addresses and links are built from a positive list: letters and
-  digits of any script that are not default-ignorable, plus the ASCII
-  punctuation the format needs; anything else (U+2800, symbols, marks,
+  property, not by a list. Tab, every space separator (Zs) and the blank
+  glyphs U+2800, U+1D159 and U+FFFC (no property covers them) become one plain
+  space; runs of spaces collapse to one, spaces at line ends go, and at most
+  two line feeds follow each other. One U+FE0E/U+FE0F is kept only directly
+  after an emoji (Extended_Pictographic), and at most four combining marks
+  follow one character. Addresses and links are built from a positive list:
+  letters and digits of any script that are not default-ignorable, plus the
+  ASCII punctuation the format needs; anything else (U+2800, symbols, marks,
   invisible characters) drops the whole value. No `javascript:` links, photos
-  only as real JPEG/PNG/WebP, at most 50 entries per list. Visible look-alike
-  letters (homoglyphs) are not filtered, and the proxy cannot make a model
+  only as real JPEG/PNG/WebP, at most 50 entries per list.
+
+  **Limit of this cleaning:** it removes channels that carry text
+  *invisibly*. Channels that use *visible* characters stay and are out of
+  scope on purpose: look-alike letters (homoglyphs), upper/lower case, word
+  choice, or plain readable instructions. The actual defence against prompt
+  injection is the marking as foreign data (`untrusted_content_notice`,
+  `untrusted_names`, `card.untrusted_fields`); the proxy cannot make a model
   ignore text it reads.
 * **Your machine holds the keys.** Treat `AIONDA_VAULT_KEY` like a password
   manager's master password. Revoking the MCP key in Settings cuts off access
