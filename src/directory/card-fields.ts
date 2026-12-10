@@ -41,6 +41,58 @@ const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
 const HIDDEN = /(?![\t\n])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/gu;
 /** Same set without exceptions: values that must be one clean token (addresses, URLs). */
 export const HAS_HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/u;
+/** Combining marks kept after one base character (more is "Zalgo" text, not language). */
+export const MARKS_PER_BASE_MAX = 4;
+const MARK = /\p{M}/u;
+
+/** Variation selectors (Mn): VS1–16 U+FE00–FE0F and VS17–256 U+E0100–E01EF. */
+function isVariationSelector(code: number): boolean {
+    return (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0xe0100 && code <= 0xe01ef);
+}
+
+/**
+ * True if a value that must be one clean token (address, URL) carries an
+ * invisible or text-shaping character, a variation selector included.
+ */
+export function hasHidden(value: string): boolean {
+    if (HAS_HIDDEN.test(value)) return true;
+    for (const ch of value) if (isVariationSelector(ch.codePointAt(0)!)) return true;
+    return false;
+}
+
+/**
+ * Variation selectors can carry text invisibly (one selector per byte). Only a
+ * single text/emoji presentation selector (U+FE0E/FE0F) directly after a base
+ * character stays, so ❤️ keeps its look; every other selector is removed.
+ * Combining marks are kept up to MARKS_PER_BASE_MAX after one base character.
+ */
+function tidyMarks(text: string): string {
+    let out = '';
+    let prev: 'start' | 'base' | 'space' | 'mark' | 'selector' = 'start';
+    let marks = 0;
+    for (const ch of text) {
+        const code = ch.codePointAt(0)!;
+        if (isVariationSelector(code)) {
+            if ((code === 0xfe0e || code === 0xfe0f) && prev === 'base') {
+                out += ch;
+                prev = 'selector';
+            }
+            continue;
+        }
+        if (MARK.test(ch)) {
+            if (prev === 'start' || prev === 'space' || prev === 'selector' || marks >= MARKS_PER_BASE_MAX) continue;
+            out += ch;
+            marks++;
+            prev = 'mark';
+            continue;
+        }
+        out += ch;
+        marks = 0;
+        prev = /\s/.test(ch) ? 'space' : 'base';
+    }
+    return out;
+}
+
 /** Most entries one list in a card may show or take (phones, urls, …). */
 export const LIST_MAX = 50;
 
@@ -57,7 +109,7 @@ function isObject(value: unknown): value is Obj {
 
 export function cleanText(value: unknown, max: number): string | undefined {
     if (typeof value !== 'string') return undefined;
-    const text = value.replace(/\r\n?/g, '\n').replace(HIDDEN, '').trim();
+    const text = tidyMarks(value.normalize('NFC').replace(/\r\n?/g, '\n').replace(HIDDEN, '')).normalize('NFC').trim();
     return text !== '' && text.length <= max ? text : undefined;
 }
 
@@ -68,7 +120,7 @@ function fieldType(value: unknown): FieldType {
 
 /** Normalised e-mail address for comparisons (trimmed, lower case). */
 export function addressKey(value: string): string {
-    return value.trim().toLowerCase();
+    return value.normalize('NFC').trim().toLowerCase();
 }
 
 function validMonthDay(month: number, day: number, year = 2000): boolean {
@@ -92,7 +144,7 @@ export function birthdayValue(value: unknown): string | undefined {
 export function webUrlValue(value: unknown): string | undefined {
     if (typeof value !== 'string') return undefined;
     const input = value.trim();
-    if (!input || input.length > 2048 || /[\s"<>\\`]/.test(input) || HAS_HIDDEN.test(input)) return undefined;
+    if (!input || input.length > 2048 || /[\s"<>\\`]/.test(input) || hasHidden(input)) return undefined;
     const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(input) && !/^[^:/]+\.[^:/]+:\d+(?:[/?#]|$)/.test(input);
     try {
         const url = new URL(hasScheme ? input : `https://${input.replace(/^\/+/, '')}`);
@@ -112,8 +164,8 @@ export function phoneValue(value: unknown): string | undefined {
 
 export function emailValue(value: unknown): string | undefined {
     if (typeof value !== 'string') return undefined;
-    const email = value.trim();
-    return email.length <= 254 && !HAS_HIDDEN.test(email) && EMAIL.test(email) ? email : undefined;
+    const email = value.normalize('NFC').trim();
+    return email.length <= 254 && !hasHidden(email) && EMAIL.test(email) ? email : undefined;
 }
 
 export function fingerprintValue(value: unknown): string | undefined {

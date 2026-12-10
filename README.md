@@ -535,9 +535,15 @@ What it cannot protect against, and why:
 * **Decrypted content can carry instructions.** Mail bodies and colleagues'
   directory cards are written by other people. The proxy marks the names and
   card fields as such (`untrusted_content_notice`) and passes only checked
-  values (invisible and bidi characters removed, no `javascript:` links, photos
-  only as real JPEG/PNG/WebP, at most 50 entries per list), but it cannot make a
-  model ignore text it reads.
+  values: text is normalised to NFC; control, format (zero-width, bidi, tag),
+  private-use, surrogate and line/paragraph-separator characters are removed
+  (tab and line feed stay); variation selectors are removed except a single
+  U+FE0E/U+FE0F right after a base character (emoji style); at most four
+  combining marks follow one character. Addresses and links carrying any of
+  these characters or a variation selector are dropped, not cleaned. No
+  `javascript:` links, photos only as real JPEG/PNG/WebP, at most 50 entries
+  per list. Visible look-alike letters (homoglyphs) are not filtered, and the
+  proxy cannot make a model ignore text it reads.
 * **Your machine holds the keys.** Treat `AIONDA_VAULT_KEY` like a password
   manager's master password. Revoking the MCP key in Settings cuts off access
   immediately.

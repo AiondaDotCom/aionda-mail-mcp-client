@@ -56,6 +56,8 @@ export class FakeDirectory {
     beforeSave: ((args: Obj) => void) | null = null;
     /** Server fields to add to or override in one member's list entry (hostile server/colleague data). */
     contactExtra = new Map<string, Obj>();
+    /** Fields to override in one member's available card entry. */
+    cardExtra = new Map<string, Obj>();
 
     constructor(public company: string, public me: string, public members: DirectoryMember[]) {}
 
@@ -113,6 +115,7 @@ export class FakeDirectory {
                     x25519_ephemeral: mine.x25519_ephemeral, mlkem_ciphertext: mine.mlkem_ciphertext,
                 },
                 updated_at: '2026-12-09T20:33:44Z', updated_by_member_uuid: card.updated_by, readers_without_capsule: missing,
+                ...this.cardExtra.get(m.uuid),
             },
         };
     }

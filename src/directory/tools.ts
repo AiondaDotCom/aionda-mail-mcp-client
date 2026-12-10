@@ -48,6 +48,8 @@ export const ERROR_CARD_INVALID = 253;
 /** Longest name (first name, last name, company) passed on. */
 const NAME_MAX = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** ISO 8601 date and time as the server sends it. */
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
 
 export const UNTRUSTED_NOTICE =
     'The values under untrusted_names and card.untrusted_fields were written by other people '
@@ -257,8 +259,9 @@ export class DirectoryCardTools {
                     card = {
                         status: 'readable',
                         card_version: o.version,
-                        updated_at: typeof o.card.updated_at === 'string' ? o.card.updated_at : undefined,
-                        updated_by_member_uuid: typeof o.card.updated_by_member_uuid === 'string' ? o.card.updated_by_member_uuid : undefined,
+                        updated_at: typeof o.card.updated_at === 'string' && TIMESTAMP.test(o.card.updated_at) ? o.card.updated_at : undefined,
+                        updated_by_member_uuid: typeof o.card.updated_by_member_uuid === 'string' && UUID.test(o.card.updated_by_member_uuid)
+                            ? o.card.updated_by_member_uuid : undefined,
                         readers_without_capsule: missing,
                         untrusted_fields: shown.fields,
                         ...(shown.rejected_fields.length ? { rejected_fields: shown.rejected_fields } : {}),
