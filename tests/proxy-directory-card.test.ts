@@ -680,6 +680,17 @@ describe('variation selectors, NFC and combining marks', () => {
         expect(r).toMatchObject({ isError: true, data: { error_code: 253, field: 'emails' } });
     });
 
+    it('a server address in NFD is covered by no extra address in NFC either; shown addresses are NFC', async () => {
+        const dir = directory(BERT);
+        dir.contactExtra.set(BERT, { emails: [{ email: 'jürgen@example.com'.normalize('NFD'), type: 'work', primary: true }] });
+        await writeCard(dir, ANNA, { emails: [{ email: 'jürgen@example.com' }, { email: 'jürgen.privat@example.org'.normalize('NFD') }] });
+        const { contacts } = await list(proxyAs(readers.bert));
+        expect(cardOf(contacts, ANNA)).toMatchObject({
+            untrusted_fields: { emails: [{ email: 'jürgen.privat@example.org', type: 'other' }] }, rejected_fields: ['emails'],
+        });
+        expect(contacts.find(c => c.uuid === BERT)!.emails).toEqual([{ email: 'jürgen@example.com', type: 'work', primary: true }]);
+    });
+
     it('normalises free text to NFC', async () => {
         const dir = directory(BERT);
         await writeCard(dir, ANNA, { nickname: 'Jürgen'.normalize('NFD') });
