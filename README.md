@@ -388,6 +388,7 @@ unchanged.
 | 🔁 Copy | `move_email` from a folder shared with you into your own mailbox | Re-encrypts the message for your own keys (hybrid KEM) |
 | 🔎 Search | `search_emails` | Runs **in the proxy**, so the server never sees your search terms |
 | 📄 Export | `export_email_pdf` | Renders the decrypted mail to PDF locally (headless Chrome) |
+| 🪪 Directory card | `list_directory_contacts`, `save_directory_card`, `add_directory_card_capsules`, `get_directory_card_readers` | Opens the colleagues' contact cards (AES-256-GCM bound to company, member and version; key in a hybrid KEM capsule per reader). Only checked card fields reach the agent, under `card.untrusted_fields` and marked as written by other people. Saving merges your changes onto the last card (unknown fields stay), encrypts with a fresh key and wraps it for exactly the current readers after checking each key fingerprint. A card changed in the meantime is reported (250), never overwritten |
 
 ### Folder definitions and lifecycle
 
@@ -531,6 +532,11 @@ What it cannot protect against, and why:
   not yet encrypt locally.
 * **Your AI agent sees what you let it read.** If the agent runs on a cloud
   model, that provider processes the decrypted text you pass to it.
+* **Decrypted content can carry instructions.** Mail bodies and colleagues'
+  directory cards are written by other people. The proxy marks the card fields
+  as such (`untrusted_content_notice`) and passes only checked values (no
+  `javascript:` links, photos only as real JPEG/PNG/WebP), but it cannot make a
+  model ignore text it reads.
 * **Your machine holds the keys.** Treat `AIONDA_VAULT_KEY` like a password
   manager's master password. Revoking the MCP key in Settings cuts off access
   immediately.
