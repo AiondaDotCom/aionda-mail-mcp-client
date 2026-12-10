@@ -48,6 +48,7 @@ import type { DecryptedEmail, EncryptedEmail } from './types/email.js';
 import { decryptAttachmentRecord } from './crypto/attachment-decryptor.js';
 import type { DecryptedAttachmentWithEmail } from './crypto/attachment-decryptor.js';
 import { mcpErrorFromJsonRpc } from './errors.js';
+import { DIRECTORY_CARD_TOOLS, DirectoryCardTools, patchDirectoryToolList } from './directory/tools.js';
 
 // ── Types ──
 
@@ -153,6 +154,24 @@ export class McpDecryptingProxy {
         };
         if(input)this.supervisionReasons.set(employee,input);
         return context;
+    }
+
+    private directoryToolsInstance: DirectoryCardTools | null = null;
+    /** Company directory card (contract v1): decrypt, check, encrypt for exactly the current readers. */
+    private directoryTools(): DirectoryCardTools {
+        return this.directoryToolsInstance ??= new DirectoryCardTools({
+            privateKeys: () => this.privateKeys,
+            call: async (name, args): Promise<{ data: Record<string, unknown>; isError: boolean }> => {
+                const response = await this.forwardToServer({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name, arguments: args } });
+                if (response.error) {
+                    const data = response.error.data as Record<string, unknown> | undefined;
+                    return { data: { error_code: data?.error_code ?? response.error.code, message: response.error.message }, isError: true };
+                }
+                const data = this.parseToolContent(response);
+                if (!data) throw new Error(`Invalid ${name} response`);
+                return { data, isError: (response.result as McpToolResult).isError === true };
+            },
+        });
     }
 
     private folderTools(): FolderTools {
@@ -402,6 +421,10 @@ export class McpDecryptingProxy {
         if (request.method === 'tools/call') {
             // Intercept move_email for cross-vault moves (shared folder → own vault)
             const toolName = (request.params?.name as string) || '';
+            if (DIRECTORY_CARD_TOOLS.includes(toolName)) {
+                const out = await this.directoryTools().execute(toolName, (request.params?.arguments as Record<string, unknown>) ?? {});
+                return { jsonrpc: '2.0', id: request.id, result: { content: [{ type: 'text', text: JSON.stringify(out.result) }], isError: out.isError } };
+            }
             if (FOLDER_READ_TOOLS.includes(toolName) || FOLDER_WRITE_TOOLS.includes(toolName)) {
                 let output: Record<string, unknown>;
                 try { const args=(request.params?.arguments as Record<string,unknown>)??{};const context=toolName==='get_send_status'?this:await this.folderContext(args);output=await context.folderTools().execute(toolName,args); }
@@ -444,6 +467,11 @@ export class McpDecryptingProxy {
 
         // Forward to server
         const response = await this.forwardToServer(request);
+
+        // The agent writes directory cards in plaintext; the proxy does the crypto.
+        if (request.method === 'tools/list' && response.result && !response.error) {
+            return { ...response, result: patchDirectoryToolList(response.result) };
+        }
 
         // Cache shared folder data from list_folders responses
         if (request.method === 'tools/call' && response.result && !response.error) {
