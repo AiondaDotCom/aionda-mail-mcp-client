@@ -1,0 +1,237 @@
+{
+  "ticket": "463b4adc",
+  "beschreibung": "Bekannte-Antwort-Vektoren für vault_signatures. Format 2: K_feld = HKDF-SHA256(ikm = Master-Key, salt = iv (12 Byte), info = UTF-8(\"aionda-signatur-v2:\" + feld), L = 32), feld in name|html|text; Chiffrat = Base64(AES-256-GCM(K_feld, iv, UTF-8(klartext)) = ct ‖ tag(16)). Format 1 (nur lesen): Schlüssel = Master-Key, EIN iv für alle Felder. Fehlendes format in einer Serverzeile = 1. Konzept: docs/SIGNATUR_FORMAT2.md",
+  "erzeugt_mit": "tests/fixtures/signatur-format2.erzeuger.mjs (node:crypto)",
+  "hkdf_info": {
+    "name": "aionda-signatur-v2:name",
+    "html": "aionda-signatur-v2:html",
+    "text": "aionda-signatur-v2:text"
+  },
+  "format2": [
+    {
+      "id": "f2-voll",
+      "beschreibung": "Alle drei Felder, Umlaute, Gedankenstrich und Emoji (UTF-8).",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "klartext": {
+        "name": "Max Mustermann – Büro",
+        "html": "<p>Viele Grüße<br><b>Max</b> 😀</p>",
+        "text": "Viele Grüße\nMax 😀"
+      },
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "feldschluessel_hex": {
+        "name": "b169e4b859bafe9052093d46875b9db01bf00a6311e5d7276a0ae9d1c2b4bddd",
+        "html": "b57c85d046aba99de3e82dbcc31f6e4cc22e601c49c00f25f3693977971bb386",
+        "text": "36d1d0d57f83419a5aeb4a28bd5be886f759714c84b19e4024f4eb616034a0ca"
+      }
+    },
+    {
+      "id": "f2-ohne-text",
+      "beschreibung": "encrypted_content_text ist null (Web speichert leeren Text so).",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "iv_hex": "000000000000000000000001",
+      "klartext": {
+        "name": "Max Mustermann – Büro",
+        "html": "<p>Viele Grüße<br><b>Max</b> 😀</p>",
+        "text": null
+      },
+      "zeile": {
+        "format": 2,
+        "iv": "AAAAAAAAAAAAAAAB",
+        "encrypted_name": "ZZeDm5OgXj82ODdKJ5a1yWV/Gg/2yNXiozTjUGhK8bYrhnZwL0n41g==",
+        "encrypted_content_html": "rAVVTXDH5MstV5gJ4jZB8LahMD24dIOgkBzqLbxt6PFySoEVEmD1lKHDwBlGECn/+Gt08lsJyQ==",
+        "encrypted_content_text": null
+      },
+      "feldschluessel_hex": {
+        "name": "c1f904251e29be54953f79cc2cddfd89e8531e62aa16faf712db194e0f01d9cc",
+        "html": "36946ff0af532c160feea678bb282f41c388bf61217eaf68d76d64820d1514eb"
+      }
+    },
+    {
+      "id": "f2-leerer-text",
+      "beschreibung": "Leerer Text wird verschlüsselt (Android/Kern senden \"\"); Chiffrat ist nur der Tag.",
+      "master_key_hex": "c3a1f0e2d4b6987a5c3e1f00ffeeddccbbaa99887766554433221100a5a5a5a5",
+      "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "klartext": {
+        "name": "Kurz",
+        "html": "<p>x</p>",
+        "text": ""
+      },
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "Ec0qXEE60Lo4cCEmIbNnD+guyKE=",
+        "encrypted_content_html": "hyoH2D/T3ZkLhUrm13iuhtw5UzGlk21N",
+        "encrypted_content_text": "GGu8q/C54iVjH4wPGWYtxQ=="
+      },
+      "feldschluessel_hex": {
+        "name": "3fa5cc868c7875c96e62096eadc0276ead40003967944401f2f67b2e5763ab78",
+        "html": "4300a10ad951979fc62442b122d736c565d2277816d6c827df575069580ad7a2",
+        "text": "6d137b2861365ad95eb1a4a1f4a8da00d5e6eb2704413fdfc9d506a5afc98df4"
+      }
+    }
+  ],
+  "format1": [
+    {
+      "id": "f1-voll",
+      "beschreibung": "Altformat: alle drei Felder mit dem ROHEN Master-Key und EINEM IV (nur noch lesen).",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "klartext": {
+        "name": "Max Mustermann – Büro",
+        "html": "<p>Viele Grüße<br><b>Max</b> 😀</p>",
+        "text": "Viele Grüße\nMax 😀"
+      },
+      "zeile": {
+        "format": 1,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "q3kEDQi+ccsHF+qyaRTgPPA/eVJRCzADvU9nLVF/Qq2LiUcKseRvzw==",
+        "encrypted_content_html": "2mhCeyyubtpCIvUQu7lfu0zOKy6u1Xwh/XYaqR2VVfFN7sfDgFJtPhCZlrYO2DwvDHdOPv5ttQ==",
+        "encrypted_content_text": "sHEZQSDrRc2h2URMYnCNvwiMqY8KN8rVM1LUPr2ClCmDAM5RsJo="
+      }
+    },
+    {
+      "id": "f1-ohne-text",
+      "beschreibung": "Altformat ohne Text.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "iv_hex": "000000000000000000000001",
+      "klartext": {
+        "name": "Max Mustermann – Büro",
+        "html": "<p>Viele Grüße<br><b>Max</b> 😀</p>",
+        "text": null
+      },
+      "zeile": {
+        "format": 1,
+        "iv": "AAAAAAAAAAAAAAAB",
+        "encrypted_name": "WLfH3AmBQ2prXDxYgsgaFZUMPBanDibr+GqYXr6hLtajKnP+6pk7aQ==",
+        "encrypted_content_html": "KaaBqi2RXHsuaSP6UGWlkin9bmpY0GrJEng/9kQOU66lDufNB1y6BVrBZRxKuy93qiNHVgmKZQ==",
+        "encrypted_content_text": null
+      }
+    }
+  ],
+  "abzulehnen": [
+    {
+      "id": "f2-als-f1",
+      "grund": "Format-2-Zeile mit format=1 (Server stuft herab): GCM-Prüfung muss scheitern.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 1,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "AUTH"
+    },
+    {
+      "id": "f1-als-f2",
+      "grund": "Format-1-Zeile mit format=2: GCM-Prüfung muss scheitern.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "q3kEDQi+ccsHF+qyaRTgPPA/eVJRCzADvU9nLVF/Qq2LiUcKseRvzw==",
+        "encrypted_content_html": "2mhCeyyubtpCIvUQu7lfu0zOKy6u1Xwh/XYaqR2VVfFN7sfDgFJtPhCZlrYO2DwvDHdOPv5ttQ==",
+        "encrypted_content_text": "sHEZQSDrRc2h2URMYnCNvwiMqY8KN8rVM1LUPr2ClCmDAM5RsJo="
+      },
+      "erwartet": "AUTH"
+    },
+    {
+      "id": "f2-felder-vertauscht",
+      "grund": "name und html vertauscht: je Feld eigener Schlüssel, also AUTH.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_html": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "AUTH"
+    },
+    {
+      "id": "f2-tag-gekippt",
+      "grund": "Ein Bit im Tag von html gekippt.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWQ==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "AUTH"
+    },
+    {
+      "id": "f2-falscher-schluessel",
+      "grund": "Richtige Zeile, anderer Master-Key.",
+      "master_key_hex": "c3a1f0e2d4b6987a5c3e1f00ffeeddccbbaa99887766554433221100a5a5a5a5",
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "AUTH"
+    },
+    {
+      "id": "format-3",
+      "grund": "Unbekanntes Format: vor jeder Krypto ablehnen.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 3,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "UNBEKANNTES_FORMAT"
+    },
+    {
+      "id": "format-0",
+      "grund": "Unbekanntes Format 0.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 0,
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "UNBEKANNTES_FORMAT"
+    },
+    {
+      "id": "format-text",
+      "grund": "\"2\" als Zeichenkette ist kein Format.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": "2",
+        "iv": "oKGio6Slpqeoqaqr",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "UNBEKANNTES_FORMAT"
+    },
+    {
+      "id": "iv-11-byte",
+      "grund": "IV mit 11 Byte.",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "zeile": {
+        "format": 2,
+        "iv": "oKGio6Slpqeoqao=",
+        "encrypted_name": "TaPe+cNb0evdmnvaqGS8ICAz+qViMFT9V/JOu+2+nxJlS6ZfDdUq2Q==",
+        "encrypted_content_html": "OHPoH69KRvgpdoK5voAHJ7YsHTZfTSOe5cmYyeK05R0FeioSfrVO5sN7Epa2bBFAcdVSYgVaWA==",
+        "encrypted_content_text": "fQ4l86RLGuu+F7XuGtAdx9jh8+J4bFmCSwaXPwg1okhhrmv7HbQ="
+      },
+      "erwartet": "IV_LAENGE"
+    }
+  ]
+}

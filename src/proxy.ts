@@ -48,6 +48,7 @@ import type { DecryptedEmail, EncryptedEmail } from './types/email.js';
 import { decryptAttachmentRecord } from './crypto/attachment-decryptor.js';
 import type { DecryptedAttachmentWithEmail } from './crypto/attachment-decryptor.js';
 import { mcpErrorFromJsonRpc } from './errors.js';
+import { signaturFeldEntschluesseln, signaturFormatLesen } from './crypto/signatur.js';
 import { DIRECTORY_CARD_TOOLS, DirectoryCardTools, patchDirectoryToolList } from './directory/tools.js';
 
 // ── Types ──
@@ -2381,25 +2382,17 @@ export class McpDecryptingProxy {
             this.signatureAutoInsertNew   = Boolean(sigData.auto_insert_new);
             this.signatureAutoInsertReply = Boolean(sigData.auto_insert_reply);
 
-            // Decrypt: WebCrypto format = ciphertext || tag(16), IV separate
-            const encryptedBuf = fromBase64(sigData.encrypted_content_html as string);
-            const iv = fromBase64(sigData.iv as string);
-            const ciphertext = encryptedBuf.slice(0, encryptedBuf.length - 16);
-            const tag = encryptedBuf.slice(encryptedBuf.length - 16);
-
-            // WebCrypto expects: ciphertext || tag
-            const combined = new Uint8Array(ciphertext.length + tag.length);
-            combined.set(ciphertext);
-            combined.set(tag, ciphertext.length);
-
-            const aesKey = await webcrypto.subtle.importKey(
-                'raw', this.masterKey, { name: 'AES-GCM' }, false, ['decrypt']
+            // #463b4adc: Leseweg nur nach `format` (fehlt = 1). Format 2 nutzt je
+            // Feld einen per HKDF abgeleiteten Schlüssel; ein unbekanntes Format
+            // wird abgelehnt (keine Probe-Entschlüsselung, kein Rückfall).
+            const format = signaturFormatLesen(sigData.format);
+            this.signatureHtml = await signaturFeldEntschluesseln(
+                format,
+                'html',
+                sigData.encrypted_content_html as string,
+                sigData.iv as string,
+                this.masterKey
             );
-            const decrypted = await webcrypto.subtle.decrypt(
-                { name: 'AES-GCM', iv }, aesKey, combined
-            );
-
-            this.signatureHtml = new TextDecoder().decode(decrypted);
             process.stderr.write(
                 `[proxy] Signature loaded (${this.signatureHtml.length} chars, new=${this.signatureAutoInsertNew}, reply=${this.signatureAutoInsertReply})\n`
             );
