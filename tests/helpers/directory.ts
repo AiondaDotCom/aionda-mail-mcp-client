@@ -54,6 +54,8 @@ export class FakeDirectory {
     calls: { name: string; args: Obj }[] = [];
     /** Hook to change the world between the proxy's steps (concurrent edits). */
     beforeSave: ((args: Obj) => void) | null = null;
+    /** Server fields to add to or override in one member's list entry (hostile server/colleague data). */
+    contactExtra = new Map<string, Obj>();
 
     constructor(public company: string, public me: string, public members: DirectoryMember[]) {}
 
@@ -88,9 +90,10 @@ export class FakeDirectory {
 
     private contact(m: DirectoryMember): Obj {
         const base = {
-            uuid: m.uuid, source: 'directory', kind: m.kind, firstName: m.firstName, lastName: 'Test', company: 'Firma',
+            uuid: m.uuid, source: 'directory', kind: m.kind, firstName: m.firstName, lastName: 'Test', company: 'Example Ltd',
             company_uuid: this.company, can_manage: false, can_set_address: false, can_edit_card: m.canEdit,
             emails: [{ email: m.email, type: 'work', primary: true }],
+            ...this.contactExtra.get(m.uuid),
         };
         if (m.kind !== 'human') return { ...base, card: { status: 'not_supported' } };
         const card = this.cards.get(m.uuid);

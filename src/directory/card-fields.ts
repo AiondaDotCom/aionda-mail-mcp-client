@@ -30,9 +30,19 @@ const PHONE = /^\+?[0-9 ()\-./]{3,40}$/;
 const FINGERPRINT = /^[0-9A-Fa-f][0-9A-Fa-f ]{6,126}[0-9A-Fa-f]$/;
 const PHOTO = /^(?:data:image\/(jpeg|png|webp);base64,)?([A-Za-z0-9+/=\s]+)$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-/** C0/C1 controls except tab and line feed, plus bidi overrides that can disguise text. */
-const HIDDEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
-const HAS_HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+/**
+ * Invisible or text-shaping characters, by Unicode property rather than by a
+ * list of ranges: controls (Cc), format characters (Cf: zero-width, bidi marks
+ * and overrides, BOM, Arabic letter mark, tag characters), private use (Co),
+ * lone surrogates (Cs), line and paragraph separators (Zl, Zp), and the whole
+ * tag block U+E0000–E007F (some of it is unassigned, not Cf). Only tab and
+ * line feed survive in free text.
+ */
+const HIDDEN = /(?![\t\n])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/gu;
+/** Same set without exceptions: values that must be one clean token (addresses, URLs). */
+export const HAS_HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/u;
+/** Most entries one list in a card may show or take (phones, urls, …). */
+export const LIST_MAX = 50;
 
 export class CardFieldError extends Error {
     constructor(public readonly field: string, message: string) {
@@ -45,7 +55,7 @@ function isObject(value: unknown): value is Obj {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function cleanText(value: unknown, max: number): string | undefined {
+export function cleanText(value: unknown, max: number): string | undefined {
     if (typeof value !== 'string') return undefined;
     const text = value.replace(/\r\n?/g, '\n').replace(HIDDEN, '').trim();
     return text !== '' && text.length <= max ? text : undefined;
@@ -103,7 +113,7 @@ export function phoneValue(value: unknown): string | undefined {
 export function emailValue(value: unknown): string | undefined {
     if (typeof value !== 'string') return undefined;
     const email = value.trim();
-    return email.length <= 254 && EMAIL.test(email) ? email : undefined;
+    return email.length <= 254 && !HAS_HIDDEN.test(email) && EMAIL.test(email) ? email : undefined;
 }
 
 export function fingerprintValue(value: unknown): string | undefined {
@@ -199,7 +209,7 @@ interface Checked {
 function checkField(key: CardField, value: unknown): { checked?: Checked; droppedEntries: number } {
     const list = (entry: (e: unknown) => Obj | undefined): { checked?: Checked; droppedEntries: number } => {
         if (!Array.isArray(value)) return { droppedEntries: 0 };
-        const ok = value.map(entry).filter((e): e is Obj => e !== undefined);
+        const ok = value.slice(0, LIST_MAX).map(entry).filter((e): e is Obj => e !== undefined);
         return { checked: ok.length ? { stored: ok, shown: ok } : undefined, droppedEntries: value.length - ok.length };
     };
     const single = (v: unknown): { checked?: Checked; droppedEntries: number } =>
@@ -309,10 +319,14 @@ export function checkCardChanges(changes: unknown, serverAddresses: ReadonlySet<
  * deletes a key.
  */
 export function mergeCard(base: Obj, changes: Obj): Obj {
-    const result: Obj = { ...base };
+    const result = Object.create(null) as Obj;
+    const put = (key: string, value: unknown): void => {
+        Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
+    };
+    for (const [key, value] of Object.entries(base)) put(key, value);
     for (const [key, value] of Object.entries(changes)) {
         if (value === null) delete result[key];
-        else result[key] = value;
+        else put(key, value);
     }
     return result;
 }

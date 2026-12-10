@@ -104,10 +104,12 @@ export function directoryCardAad(companyUuid: string, memberUuid: string, cardVe
 
 /** Plaintext per contract §3: server keys and local `can_*` flags are removed, everything else stays. */
 export function directoryCardPlaintext(json: Record<string, unknown>): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
+    // Null prototype + defineProperty: a foreign key `__proto__` stays an own,
+    // unknown key (kept on save) instead of replacing the prototype.
+    const result = Object.create(null) as Record<string, unknown>;
     for (const [key, value] of Object.entries(json)) {
         if ((DIRECTORY_CARD_SERVER_KEYS as readonly string[]).includes(key) || key.startsWith('can_')) continue;
-        result[key] = value;
+        Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
     }
     return result;
 }
