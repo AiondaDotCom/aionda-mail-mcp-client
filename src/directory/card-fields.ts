@@ -25,60 +25,54 @@ const PUBLIC_KEY_MAX = 65536;
 export const PHOTO_MAX_BYTES = 512 * 1024;
 
 const ADDRESS_PARTS = ['street', 'postalCode', 'city', 'region', 'country'] as const;
-const EMAIL = /^[^\s<>"'@()\\,;:]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const PHONE = /^\+?[0-9 ()\-./]{3,40}$/;
 const FINGERPRINT = /^[0-9A-Fa-f][0-9A-Fa-f ]{6,126}[0-9A-Fa-f]$/;
 const PHOTO = /^(?:data:image\/(jpeg|png|webp);base64,)?([A-Za-z0-9+/=\s]+)$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 /**
- * Invisible or text-shaping characters, by Unicode property rather than by a
- * list of ranges: controls (Cc), format characters (Cf: zero-width, bidi marks
- * and overrides, BOM, Arabic letter mark, tag characters), private use (Co),
- * lone surrogates (Cs), line and paragraph separators (Zl, Zp), and the whole
- * tag block U+E0000–E007F (some of it is unassigned, not Cf). Only tab and
- * line feed survive in free text.
+ * Invisible or text-shaping code points, by Unicode property and never by a
+ * list: controls (Cc), format characters (Cf: zero-width, bidi, BOM, tags),
+ * private use (Co), lone surrogates (Cs), line/paragraph separators (Zl, Zp)
+ * and everything that is Default_Ignorable_Code_Point (variation selectors,
+ * Hangul fillers, CGJ, Mongolian FVS, the whole tag block, …).
  */
-const HIDDEN = /(?![\t\n])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/gu;
-/** Same set without exceptions: values that must be one clean token (addresses, URLs). */
-export const HAS_HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}]/u;
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+const EMOJI_BASE = /\p{Extended_Pictographic}/u;
+const MARK = /\p{M}/u;
 /** Combining marks kept after one base character (more is "Zalgo" text, not language). */
 export const MARKS_PER_BASE_MAX = 4;
-const MARK = /\p{M}/u;
 
-/** Variation selectors (Mn): VS1–16 U+FE00–FE0F and VS17–256 U+E0100–E01EF. */
-function isVariationSelector(code: number): boolean {
-    return (code >= 0xfe00 && code <= 0xfe0f) || (code >= 0xe0100 && code <= 0xe01ef);
+/** Presentation selector U+FE0E/FE0F: kept once, and only right after an emoji. */
+function isPresentationSelector(code: number): boolean {
+    return code === 0xfe0e || code === 0xfe0f;
 }
 
 /**
- * True if a value that must be one clean token (address, URL) carries an
- * invisible or text-shaping character, a variation selector included.
+ * Free text from other people: NFC, then every INVISIBLE code point removed
+ * (tab and line feed stay). The only exception is one U+FE0E/FE0F directly
+ * after an Extended_Pictographic character (❤️). Combining marks are kept up
+ * to MARKS_PER_BASE_MAX after one visible base character.
  */
-export function hasHidden(value: string): boolean {
-    if (HAS_HIDDEN.test(value)) return true;
-    for (const ch of value) if (isVariationSelector(ch.codePointAt(0)!)) return true;
-    return false;
-}
-
-/**
- * Variation selectors can carry text invisibly (one selector per byte). Only a
- * single text/emoji presentation selector (U+FE0E/FE0F) directly after a base
- * character stays, so ❤️ keeps its look; every other selector is removed.
- * Combining marks are kept up to MARKS_PER_BASE_MAX after one base character.
- */
-function tidyMarks(text: string): string {
+function visibleText(text: string): string {
     let out = '';
-    let prev: 'start' | 'base' | 'space' | 'mark' | 'selector' = 'start';
+    let prev: 'start' | 'emoji' | 'base' | 'space' | 'mark' | 'selector' = 'start';
     let marks = 0;
-    for (const ch of text) {
-        const code = ch.codePointAt(0)!;
-        if (isVariationSelector(code)) {
-            if ((code === 0xfe0e || code === 0xfe0f) && prev === 'base') {
+    for (const ch of text.normalize('NFC')) {
+        if (ch === '\t' || ch === '\n') {
+            out += ch;
+            prev = 'space';
+            marks = 0;
+            continue;
+        }
+        if (isPresentationSelector(ch.codePointAt(0)!)) {
+            if (prev === 'emoji') {
                 out += ch;
                 prev = 'selector';
             }
             continue;
         }
+        if (INVISIBLE.test(ch)) continue;
         if (MARK.test(ch)) {
             if (prev === 'start' || prev === 'space' || prev === 'selector' || marks >= MARKS_PER_BASE_MAX) continue;
             out += ch;
@@ -88,10 +82,21 @@ function tidyMarks(text: string): string {
         }
         out += ch;
         marks = 0;
-        prev = /\s/.test(ch) ? 'space' : 'base';
+        prev = /\s/u.test(ch) ? 'space' : EMOJI_BASE.test(ch) ? 'emoji' : 'base';
     }
-    return out;
+    return out.normalize('NFC');
 }
+
+/*
+ * Addresses and links: POSITIVE list. Letters and digits of any script plus
+ * the ASCII punctuation the format needs; a Default_Ignorable letter (Hangul
+ * filler) is no letter here. Everything else – blanks such as U+2800, marks,
+ * symbols, invisible characters – drops the whole value.
+ */
+const LOCAL_PART = /^[\p{L}\p{N}._%+\-!#$&'*/=?^~]+$/u;
+const DOMAIN_LABEL = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?$/u;
+const URL_CHARS = /^[\p{L}\p{N}\-._~:/?#[\]@!$&'()*+,;=%]+$/u;
+const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 
 /** Most entries one list in a card may show or take (phones, urls, …). */
 export const LIST_MAX = 50;
@@ -109,7 +114,7 @@ function isObject(value: unknown): value is Obj {
 
 export function cleanText(value: unknown, max: number): string | undefined {
     if (typeof value !== 'string') return undefined;
-    const text = tidyMarks(value.normalize('NFC').replace(/\r\n?/g, '\n').replace(HIDDEN, '')).normalize('NFC').trim();
+    const text = visibleText(value.replace(/\r\n?/g, '\n')).trim();
     return text !== '' && text.length <= max ? text : undefined;
 }
 
@@ -144,7 +149,7 @@ export function birthdayValue(value: unknown): string | undefined {
 export function webUrlValue(value: unknown): string | undefined {
     if (typeof value !== 'string') return undefined;
     const input = value.trim();
-    if (!input || input.length > 2048 || /[\s"<>\\`]/.test(input) || hasHidden(input)) return undefined;
+    if (!input || input.length > 2048 || !URL_CHARS.test(input) || IGNORABLE.test(input)) return undefined;
     const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(input) && !/^[^:/]+\.[^:/]+:\d+(?:[/?#]|$)/.test(input);
     try {
         const url = new URL(hasScheme ? input : `https://${input.replace(/^\/+/, '')}`);
@@ -165,7 +170,14 @@ export function phoneValue(value: unknown): string | undefined {
 export function emailValue(value: unknown): string | undefined {
     if (typeof value !== 'string') return undefined;
     const email = value.normalize('NFC').trim();
-    return email.length <= 254 && !hasHidden(email) && EMAIL.test(email) ? email : undefined;
+    if (email.length > 254 || IGNORABLE.test(email)) return undefined;
+    const at = email.lastIndexOf('@');
+    const local = email.slice(0, at);
+    const labels = email.slice(at + 1).split('.');
+    if (at < 1 || local.length > 64 || !LOCAL_PART.test(local) || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+        return undefined;
+    }
+    return labels.length >= 2 && labels.every(label => label.length <= 63 && DOMAIN_LABEL.test(label)) ? email : undefined;
 }
 
 export function fingerprintValue(value: unknown): string | undefined {

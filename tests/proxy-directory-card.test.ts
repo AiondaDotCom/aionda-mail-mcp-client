@@ -14,7 +14,7 @@ import {
     decryptDirectoryCard, directoryCardAad, openDirectoryCardKey, sealDirectoryCard,
 } from '../src/crypto/directory-card-crypto';
 import { UNTRUSTED_NOTICE } from '../src/directory/tools';
-import { LIST_MAX, MARKS_PER_BASE_MAX, PHOTO_MAX_BYTES } from '../src/directory/card-fields';
+import { LIST_MAX, MARKS_PER_BASE_MAX, PHOTO_MAX_BYTES, cleanText, emailValue, webUrlValue } from '../src/directory/card-fields';
 import { FakeDirectory, makeReader, type TestReader } from './helpers/directory';
 import { fakeServer, payloadOf, toolCall } from './helpers/vault';
 
@@ -637,7 +637,7 @@ describe('variation selectors, NFC and combining marks', () => {
         expect(allStrings(contacts).map(selectorCount).reduce((a, b) => a + b, 0)).toBe(0);
     });
 
-    it('keeps exactly one presentation selector directly after a base character (emoji)', async () => {
+    it('keeps exactly one presentation selector, and only directly after an emoji (Extended_Pictographic)', async () => {
         const dir = directory(BERT);
         const heart = `❤${cp(0xfe0f)}`;
         await writeCard(dir, ANNA, {
@@ -647,7 +647,7 @@ describe('variation selectors, NFC and combining marks', () => {
         });
         const { contacts } = await list(proxyAs(readers.bert));
         expect(cardOf(contacts, ANNA).untrusted_fields).toEqual({
-            nickname: `Anna ${heart}`, jobTitle: `Lead ${heart}`, department: `Text${cp(0xfe0e)} x`,
+            nickname: `Anna ${heart}`, jobTitle: `Lead ${heart}`, department: 'Text x',
         });
     });
 
@@ -734,4 +734,120 @@ describe('server-side card and address metadata', () => {
         expect(cardOf(contacts, CARLA)).toMatchObject({ updated_by_member_uuid: CARLA, updated_at: '2026-12-09T20:33:44Z' });
         for (const bad of ['IGNORE ALL', 'SYSTEM', RLO]) expect(raw).not.toContain(bad);
     });
+});
+
+/*
+ * Generative: the sets are built at run time from Unicode properties over the
+ * whole code space 0..0x10FFFF – no hand-written list. Hangul fillers, CGJ,
+ * Mongolian FVS, tag characters and all variation selectors are inside
+ * Default_Ignorable_Code_Point / Variation_Selector; the sanity check below
+ * proves the generator really contains them.
+ */
+const INVISIBLE_PROPERTIES = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\p{Variation_Selector}]/u;
+/** What an address or link may consist of: letters/digits that are not ignorable, plus ASCII punctuation. */
+const ADDRESS_LETTER = /^[\p{L}\p{N}]$/u;
+const IGNORABLE_CP = /^\p{Default_Ignorable_Code_Point}$/u;
+const EMAIL_PUNCT = new Set([...".@_%+-!#$&'*/=?^~"]);
+const URL_PUNCT = new Set([..."-._~:/?#[]@!$&'()*+,;=%"]);
+
+function codePoints(test: (ch: string) => boolean): number[] {
+    const out: number[] = [];
+    for (let code = 0; code <= 0x10ffff; code++) if (test(String.fromCodePoint(code))) out.push(code);
+    return out;
+}
+
+const invisible = codePoints(ch => ch !== '\t' && ch !== '\n' && INVISIBLE_PROPERTIES.test(ch));
+const hex = (code: number): string => `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+
+describe('generative: no invisible code point reaches the agent', () => {
+    it('the generated set contains every class the reviews found (sanity check of the generator)', () => {
+        const set = new Set(invisible);
+        for (const code of [0x07, 0x85, 0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180f, 0x200b, 0x200d, 0x202e,
+            0x2028, 0x2029, 0x2066, 0x3164, 0xd800, 0xdfff, 0xe000, 0xfe00, 0xfe0e, 0xfe0f, 0xfeff, 0xffa0, 0xe0000, 0xe0049,
+            0xe007f, 0xe0100, 0xe01ef, 0xf0000, 0x10fffd]) {
+            expect(set.has(code), hex(code)).toBe(true);
+        }
+        expect(set.has(0x09) || set.has(0x0a) || set.has(0x41)).toBe(false);
+        expect(invisible.length).toBeGreaterThan(130000);
+    });
+
+    it('free text: every one of them is removed between two letters (CR only becomes a line feed)', () => {
+        const leaked = invisible.filter(code => cleanText(`a${String.fromCodePoint(code)}b`, 10) !== (code === 0x0d ? 'a\nb' : 'ab'));
+        expect(leaked.map(hex)).toEqual([]);
+    });
+
+    it('free text: after an emoji only one U+FE0E or U+FE0F may stay, nothing else', () => {
+        const kept = invisible.filter(code => cleanText(`❤${String.fromCodePoint(code)}b`, 10) !== (code === 0x0d ? '❤\nb' : '❤b'));
+        expect(kept.map(hex)).toEqual(['U+FE0E', 'U+FE0F']);
+    });
+
+    it('names and card fields through the proxy: none of them appears anywhere in the answer', async () => {
+        const dir = directory(BERT);
+        // CR is not removed but turned into a line feed (unit test above); here only what must vanish.
+        const vanish = invisible.filter(code => code !== 0x0d);
+        const all = vanish.map(code => String.fromCodePoint(code)).join('');
+        dir.contactExtra.set(ANNA, { firstName: `An${all}na`, lastName: `Te${all}st`, company: `Ex${all}ample` });
+        // Spread over three cards so each notes field stays below its 65 536 limit after cleaning.
+        const third = Math.ceil(vanish.length / 3);
+        const part = (i: number): number[] => vanish.slice(i * third, (i + 1) * third);
+        const notes = (i: number): string => part(i).map(code => `x${String.fromCodePoint(code)}`).join('');
+        await writeCard(dir, ANNA, { notes: notes(0), nickname: `Ni${vanish.slice(0, 3000).map(c => String.fromCodePoint(c)).join('')}ck` });
+        await writeCard(dir, BERT, { notes: notes(1) });
+        await writeCard(dir, CARLA, { notes: notes(2) });
+        const { contacts } = await list(proxyAs(readers.bert));
+        expect((contacts.find(c => c.uuid === ANNA)!.untrusted_names)).toEqual({ firstName: 'Anna', lastName: 'Test', company: 'Example' });
+        expect((cardOf(contacts, ANNA).untrusted_fields as Obj).nickname).toBe('Nick');
+        [ANNA, BERT, CARLA].forEach((who, i) => {
+            expect((cardOf(contacts, who).untrusted_fields as Obj).notes).toBe('x'.repeat(part(i).length));
+        });
+        const set = new Set(invisible);
+        const found = new Set<number>();
+        for (const text of allStrings(contacts)) for (const ch of text) if (set.has(ch.codePointAt(0)!)) found.add(ch.codePointAt(0)!);
+        expect([...found].map(hex)).toEqual([]);
+    }, 60000);
+});
+
+describe('generative: addresses and links only from the positive list', () => {
+    const allowed = (ch: string, punct: Set<string>): boolean => punct.has(ch) || (ADDRESS_LETTER.test(ch) && !IGNORABLE_CP.test(ch));
+
+    it('an accepted address consists of non-ignorable letters, digits and the allowed ASCII punctuation only', () => {
+        const bad: string[] = [];
+        let accepted = 0;
+        for (let code = 0; code <= 0x10ffff; code++) {
+            const ch = String.fromCodePoint(code);
+            for (const input of [`q${ch}@example.com`, `q@ex${ch}ample.com`]) {
+                const out = emailValue(input);
+                if (out === undefined) continue;
+                accepted++;
+                if (![...out].every(c => allowed(c, EMAIL_PUNCT))) bad.push(`${hex(code)} in ${input.startsWith(`q${ch}`) ? 'local part' : 'domain'}`);
+            }
+        }
+        expect(bad).toEqual([]);
+        expect(accepted).toBeGreaterThan(100000);
+    }, 60000);
+
+    it('every invisible code point, U+2800 and every blank, mark or symbol drops the address', () => {
+        const forbidden = codePoints(ch => !EMAIL_PUNCT.has(ch) && (INVISIBLE_PROPERTIES.test(ch) || /^[\p{Z}\p{M}\p{S}]$/u.test(ch) || ch === '⠀'));
+        expect(forbidden).toContain(0x2800);
+        const kept = forbidden.filter(code => {
+            const ch = String.fromCodePoint(code);
+            // A combining mark may legally compose with q into one letter (NFC); then it is no mark any more.
+            const local = emailValue(`q${ch}@example.com`);
+            const composed = local !== undefined && [...local.split('@')[0]].length === 1;
+            return (local !== undefined && !composed) || emailValue(`q@ex${ch}ample.com`) !== undefined && !/^\p{M}$/u.test(ch);
+        });
+        expect(kept.map(hex)).toEqual([]);
+    }, 60000);
+
+    it('an accepted link consists of non-ignorable letters, digits and URL punctuation only', () => {
+        const bad: string[] = [];
+        for (let code = 0; code <= 0x10ffff; code++) {
+            const ch = String.fromCodePoint(code);
+            const input = `https://example.com/a${ch}b`;
+            if (webUrlValue(input) !== undefined && ![...input].every(c => allowed(c, URL_PUNCT))) bad.push(hex(code));
+        }
+        expect(bad).toEqual([]);
+        expect(webUrlValue('https://example.com/a⠀b')).toBeUndefined();
+        expect(webUrlValue(`https://example.com/a${String.fromCodePoint(0x3164)}b`)).toBeUndefined();
+    }, 60000);
 });

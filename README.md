@@ -535,15 +535,20 @@ What it cannot protect against, and why:
 * **Decrypted content can carry instructions.** Mail bodies and colleagues'
   directory cards are written by other people. The proxy marks the names and
   card fields as such (`untrusted_content_notice`) and passes only checked
-  values: text is normalised to NFC; control, format (zero-width, bidi, tag),
-  private-use, surrogate and line/paragraph-separator characters are removed
-  (tab and line feed stay); variation selectors are removed except a single
-  U+FE0E/U+FE0F right after a base character (emoji style); at most four
-  combining marks follow one character. Addresses and links carrying any of
-  these characters or a variation selector are dropped, not cleaned. No
-  `javascript:` links, photos only as real JPEG/PNG/WebP, at most 50 entries
-  per list. Visible look-alike letters (homoglyphs) are not filtered, and the
-  proxy cannot make a model ignore text it reads.
+  values. Free text is normalised to NFC, and every code point that is a
+  control, format, private-use, surrogate or line/paragraph-separator
+  character or Default_Ignorable_Code_Point (zero-width, bidi, tags,
+  variation selectors, Hangul fillers, …) is removed – chosen by Unicode
+  property, not by a list. Tab and line feed stay; a carriage return becomes a
+  line feed. One U+FE0E/U+FE0F is kept only directly after an emoji
+  (Extended_Pictographic), and at most four combining marks follow one
+  character. Addresses and links are built from a positive list: letters and
+  digits of any script that are not default-ignorable, plus the ASCII
+  punctuation the format needs; anything else (U+2800, symbols, marks,
+  invisible characters) drops the whole value. No `javascript:` links, photos
+  only as real JPEG/PNG/WebP, at most 50 entries per list. Visible look-alike
+  letters (homoglyphs) are not filtered, and the proxy cannot make a model
+  ignore text it reads.
 * **Your machine holds the keys.** Treat `AIONDA_VAULT_KEY` like a password
   manager's master password. Revoking the MCP key in Settings cuts off access
   immediately.
