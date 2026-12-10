@@ -388,6 +388,7 @@ unchanged.
 | 🔁 Copy | `move_email` from a folder shared with you into your own mailbox | Re-encrypts the message for your own keys (hybrid KEM) |
 | 🔎 Search | `search_emails` | Runs **in the proxy**, so the server never sees your search terms |
 | 📄 Export | `export_email_pdf` | Renders the decrypted mail to PDF locally (headless Chrome) |
+| 🪪 Directory card | `list_directory_contacts`, `save_directory_card`, `add_directory_card_capsules`, `get_directory_card_readers` | Opens the colleagues' contact cards (AES-256-GCM bound to company, member and version; key in a hybrid KEM capsule per reader). Only checked card fields and names reach the agent, under `card.untrusted_fields` and `untrusted_names`, marked as written by other people. Saving merges your changes onto the last card (unknown fields stay), encrypts with a fresh key and wraps it for exactly the current readers after checking each key fingerprint. A card changed in the meantime is reported (250), never overwritten |
 
 ### Folder definitions and lifecycle
 
@@ -531,6 +532,31 @@ What it cannot protect against, and why:
   not yet encrypt locally.
 * **Your AI agent sees what you let it read.** If the agent runs on a cloud
   model, that provider processes the decrypted text you pass to it.
+* **Decrypted content can carry instructions.** Mail bodies and colleagues'
+  directory cards are written by other people. The proxy marks the names and
+  card fields as such (`untrusted_content_notice`) and passes only checked
+  values. Free text is normalised to NFC, and every code point that is a
+  control, format, private-use, surrogate or line/paragraph-separator
+  character or Default_Ignorable_Code_Point (zero-width, bidi, tags,
+  variation selectors, Hangul fillers, …) is removed – chosen by Unicode
+  property, not by a list. Tab, every space separator (Zs) and the blank
+  glyphs U+2800, U+1D159 and U+FFFC (no property covers them) become one plain
+  space; runs of spaces collapse to one, spaces at line ends go, and at most
+  two line feeds follow each other. One U+FE0E/U+FE0F is kept only directly
+  after an emoji (Extended_Pictographic), and at most four combining marks
+  follow one character. Addresses and links are built from a positive list:
+  letters and digits of any script that are not default-ignorable, plus the
+  ASCII punctuation the format needs; anything else (U+2800, symbols, marks,
+  invisible characters) drops the whole value. No `javascript:` links, photos
+  only as real JPEG/PNG/WebP, at most 50 entries per list.
+
+  **Limit of this cleaning:** it removes channels that carry text
+  *invisibly*. Channels that use *visible* characters stay and are out of
+  scope on purpose: look-alike letters (homoglyphs), upper/lower case, word
+  choice, or plain readable instructions. The actual defence against prompt
+  injection is the marking as foreign data (`untrusted_content_notice`,
+  `untrusted_names`, `card.untrusted_fields`); the proxy cannot make a model
+  ignore text it reads.
 * **Your machine holds the keys.** Treat `AIONDA_VAULT_KEY` like a password
   manager's master password. Revoking the MCP key in Settings cuts off access
   immediately.

@@ -1,0 +1,32 @@
+{
+  "version": "aionda-directory-card-v1",
+  "card": {
+    "card_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "nonce_b64": "oKGio6Slpqeoqaqr",
+    "company_uuid": "11111111-2222-4333-8444-555555555555",
+    "member_uuid": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+    "card_version": 1,
+    "aad_utf8": "aionda-directory-card-v1|11111111-2222-4333-8444-555555555555|66666666-7777-4888-9999-aaaaaaaaaaaa|1",
+    "plaintext_utf8": "{\"birthday\":\"--03-15\",\"department\":\"Einkauf & Logistik\",\"jobTitle\":\"Leiterin Einkauf\",\"nickname\":\"Jü\",\"phones\":[{\"number\":\"+49 30 1234567\",\"type\":\"work\"}]}",
+    "ciphertext_b64": "nToeRDe/atsDHKXpJVft7kOBaCWwm2AI+X5H9AvGEG+mVH3d6ks9Vj7pYugvWs+WIHI1PAu7OFJjNGQ88Bnx3NGev018wI2UkZCWdq+LpdSmat7C5+27FIcWVfTQ9yi2taZhaL+Mo7nus2k+4PvPEn8rQ8CrWPlZXe3khp9hy232IZBO4XG0IgFu3KcwPuim7fuXScm/iOffsOCIx7pdrtFSl3+fmsBeYplp8g==",
+    "ciphertext_sha256_hex": "c0baec2123245a4e401ffa016a539d69c4a67d9bfe29b80e95a5d4b2f3ad2e88"
+  },
+  "capsule": {
+    "reader_x25519_private_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "reader_mlkem_seed_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "reader_x25519_public_b64": "eaYx7t4b+cmPEgMs3q3Q56B5OY/HhriMyEbsia+FpRo=",
+    "reader_mlkem_public_sha256_hex": "3e278eabcc50cff58efcc61ed9030e54d3ae54af28c2a3f39310fa5f789c6be7",
+    "reader_key_fp_b64": "RNcRC6SbQtUuvpBpKFIs/hYb3kdmlf5UvEZu6yQ4vl4=",
+    "ephemeral_x25519_private_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "mlkem_encaps_randomness_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+    "x25519_ephemeral_b64": "3CzKMejkO72R3/fkdcyjNH60eBB9W9dlq6SuSjDDXUQ=",
+    "mlkem_ciphertext_b64": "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",
+    "mlkem_ciphertext_sha256_hex": "839fe359d3f5ab801cab9f98d45f2e1724cab737302830c3f20d2db94badd098",
+    "x25519_shared_hex": "bb9c6312862aa50c61988db42bfbaf6c7c8dc070d12cb63e52c8c73747dc6b31",
+    "mlkem_shared_hex": "af1fd4e562783d88563cf0399956dabb4eb203c06c15aec3124c05b0f96cb67e",
+    "shared_secret_hex": "3454cf7b3c537bfe3cba358ad41e7f3b0fe29c8dd76e3a8e17d326fdef7c8d92",
+    "key_nonce_b64": "sLGys7S1tre4ubq7",
+    "encrypted_card_key_b64": "sUYcAEYf+uCoRaKC6S/6YDZKWba9H+RISa+MwynUjrjWF/Q0Vb/ypcXafFTZFPzZ",
+    "expected_card_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+  }
+}
